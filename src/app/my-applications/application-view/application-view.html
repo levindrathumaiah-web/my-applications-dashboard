@@ -1,7 +1,14 @@
 <div class="view-container">
   <div class="view-header">
-    <a routerLink="/my-applications/applications" class="back-btn">← Back to Applications</a>
-    <span class="readonly-badge">Read-Only View</span>
+    <a
+      [routerLink]="isEditable() ? '/my-applications/drafts' : '/my-applications/applications'"
+      class="back-btn"
+    >
+      ← {{ isEditable() ? 'Back to Drafts' : 'Back to Applications' }}
+    </a>
+    <span class="readonly-badge" [class.editable-badge]="isEditable()">
+      {{ isEditable() ? 'Review & Edit Summary' : 'Read-Only View' }}
+    </span>
   </div>
 
   @if (notFound()) {
@@ -11,7 +18,29 @@
   </div>
   } @else if (application(); as app) {
   <div class="form-card">
-    <!-- Informative Header / Metadata Strip -->
+    @if (validationErrors().length > 0) {
+    <div
+      id="review-error-summary"
+      class="gov-error-summary"
+      tabindex="-1"
+      role="alert"
+      style="border: 2px solid #c81e1e; border-left-width: 6px; background: #fff5f5; padding: 1rem 1.25rem; margin-bottom: 1.5rem; border-radius: 4px;"
+    >
+      <h3 style="margin: 0 0 0.5rem; color: #9b1c1c; font-size: 1.1rem;">
+        Complete all required fields before submitting
+      </h3>
+      <ul style="margin: 0; padding-left: 1.25rem; color: #9b1c1c;">
+        @for (err of validationErrors(); track err.fieldId) {
+        <li style="margin-bottom: 0.25rem;">
+          <a [href]="'#' + err.fieldId" style="color: #9b1c1c; font-weight: 600;">
+            {{ err.message }}
+          </a>
+        </li>
+        }
+      </ul>
+    </div>
+    }
+
     <div class="card-top">
       <div>
         <div class="title-row">
@@ -30,12 +59,30 @@
 
     <!-- 1. Applicant Information -->
     <h3 class="section-title">1. Applicant Information</h3>
+
     <div class="form-grid">
+      @if (isEditable()) {
+      <div class="field-group">
+        <label for="firstName">First Name</label>
+        @if (hasFieldError('firstName'); as msg) {
+        <small style="color: #c81e1e; font-weight: 600;">{{ msg }}</small>
+        }
+        <input id="firstName" type="text" [(ngModel)]="editForm.firstName" name="firstName" />
+      </div>
+
+      <div class="field-group">
+        <label for="lastName">Last Name</label>
+        @if (hasFieldError('lastName'); as msg) {
+        <small style="color: #c81e1e; font-weight: 600;">{{ msg }}</small>
+        }
+        <input id="lastName" type="text" [(ngModel)]="editForm.lastName" name="lastName" />
+      </div>
+      } @else {
       <div class="field-group">
         <label>Applicant Name</label>
         <input
           type="text"
-          [value]="((app.applicant?.firstName || '') + ' ' + (app.applicant?.lastName || '')).trim() || '—'"
+          [value]="((editForm.firstName || '') + ' ' + (editForm.lastName || '')).trim() || '—'"
           disabled
         />
       </div>
@@ -44,156 +91,167 @@
         <label>Applicant ID</label>
         <input type="text" [value]="app.applicant?.applicantId || '—'" disabled />
       </div>
+      }
 
       <div class="field-group">
-        <label>Company Name</label>
-        <input type="text" [value]="app.applicant?.company?.companyName || '—'" disabled />
+        <label for="nicOrPassport">NIC / Passport</label>
+        @if (hasFieldError('nicOrPassport'); as msg) {
+        <small style="color: #c81e1e; font-weight: 600;">{{ msg }}</small>
+        }
+        <input
+          id="nicOrPassport"
+          type="text"
+          [(ngModel)]="editForm.nicOrPassport"
+          name="nicOrPassport"
+          [disabled]="!isEditable()"
+        />
       </div>
 
       <div class="field-group">
-        <label>BRN</label>
-        <input type="text" [value]="app.applicant?.company?.brn || '—'" disabled />
+        <label for="applicantPhone">Phone Number</label>
+        @if (hasFieldError('applicantPhone'); as msg) {
+        <small style="color: #c81e1e; font-weight: 600;">{{ msg }}</small>
+        }
+        <input
+          id="applicantPhone"
+          type="tel"
+          [(ngModel)]="editForm.phoneNumber"
+          name="phoneNumber"
+          [disabled]="!isEditable()"
+        />
+      </div>
+
+      <div class="field-group">
+        <label for="applicantEmail">Email</label>
+        @if (hasFieldError('applicantEmail'); as msg) {
+        <small style="color: #c81e1e; font-weight: 600;">{{ msg }}</small>
+        }
+        <input
+          id="applicantEmail"
+          type="email"
+          [(ngModel)]="editForm.email"
+          name="email"
+          [disabled]="!isEditable()"
+        />
+      </div>
+
+      <div class="field-group">
+        <label for="companyName">Company Name (if applicable)</label>
+        @if (hasFieldError('companyName'); as msg) {
+        <small style="color: #c81e1e; font-weight: 600;">{{ msg }}</small>
+        }
+        <input
+          id="companyName"
+          type="text"
+          [(ngModel)]="editForm.companyName"
+          name="companyName"
+          [disabled]="!isEditable()"
+        />
+      </div>
+
+      <div class="field-group">
+        <label for="brn">BRN (if applicable)</label>
+        @if (hasFieldError('brn'); as msg) {
+        <small style="color: #c81e1e; font-weight: 600;">{{ msg }}</small>
+        }
+        <input
+          id="brn"
+          type="text"
+          [(ngModel)]="editForm.brn"
+          name="brn"
+          [disabled]="!isEditable()"
+        />
       </div>
     </div>
-    <div class="field-group">
-      <label class="gov-label">Correspondence address</label>
-      <input type="text" class="gov-input" [value]="app.applicant?.address || '—'" disabled />
+
+    <div class="field-group" style="margin-top: 16px;">
+      <label for="applicantAddress">Correspondence Address</label>
+      @if (hasFieldError('applicantAddress'); as msg) {
+      <small style="color: #c81e1e; font-weight: 600;">{{ msg }}</small>
+      }
+      <input
+        id="applicantAddress"
+        type="text"
+        [(ngModel)]="editForm.address"
+        name="address"
+        [disabled]="!isEditable()"
+      />
     </div>
 
     <hr class="divider" />
 
     <!-- 2. Permit-Specific Details -->
-    @if (app.lcpDetails; as lcp) {
-    <h3 class="section-title">2. Land Conversion Permit (LCP) Details</h3>
+    @if (permitSection(); as section) {
+    <h3 class="section-title">{{ section.title }}</h3>
     <div class="form-grid">
+      @for (field of section.fields; track field.fieldId) {
       <div class="field-group">
-        <label>Site / Plot Address</label>
-        <input type="text" [value]="lcp.siteAddress || '—'" disabled />
+        <label [for]="field.fieldId">{{ field.label }}</label>
+        @if (hasFieldError(field.fieldId); as msg) {
+        <small style="color: #c81e1e; font-weight: 600;">{{ msg }}</small>
+        }
+
+        @if (field.inputType === 'checkbox') {
+        <input
+          [id]="field.fieldId"
+          type="checkbox"
+          [(ngModel)]="permitDetailsModel[field.prop]"
+          [name]="field.prop"
+          [disabled]="!isEditable()"
+        />
+        } @else {
+        <input
+          [id]="field.fieldId"
+          [type]="field.inputType"
+          [(ngModel)]="permitDetailsModel[field.prop]"
+          [name]="field.prop"
+          [disabled]="!isEditable()"
+        />
+        }
       </div>
-      <div class="field-group">
-        <label>Title Deed / PIN Number</label>
-        <input type="text" [value]="lcp.titleDeedNumber || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Land Area (m²)</label>
-        <input type="text" [value]="lcp.landAreaSqm ?? '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Proposed Land Use</label>
-        <input type="text" [value]="lcp.proposedLandUse || '—'" disabled />
-      </div>
+      }
     </div>
     }
 
-    @if (app.blupDetails; as blup) {
-    <h3 class="section-title">2. Building and Land Use Permit (BLUP) Details</h3>
-    <div class="form-grid">
-      <div class="field-group">
-        <label>Site / Plot Address</label>
-        <input type="text" [value]="blup.siteAddress || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Local Authority / Council</label>
-        <input type="text" [value]="blup.localAuthority || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Development Category</label>
-        <input type="text" [value]="blup.developmentCategory || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Nature of Works</label>
-        <input type="text" [value]="blup.natureOfWorks || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Total Floor Area (m²)</label>
-        <input type="text" [value]="blup.floorAreaSqm ?? '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Number of Floors</label>
-        <input type="text" [value]="blup.numberOfFloors ?? '—'" disabled />
-      </div>
-    </div>
+    @if (saveSuccess()) {
+    <p class="save-banner">Changes saved to draft.</p>
     }
 
-    @if (app.fspDetails; as fsp) {
-    <h3 class="section-title">2. Fire Safety Plan (FSP) Details</h3>
-    <div class="form-grid">
-      <div class="field-group">
-        <label>Building Type</label>
-        <input type="text" [value]="fsp.buildingType || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Number of Floors</label>
-        <input type="text" [value]="fsp.numberOfFloors ?? '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Alarm System Type</label>
-        <input type="text" [value]="fsp.alarmSystemType || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Fire Safety Engineer</label>
-        <input type="text" [value]="fsp.fireEngineerName || '—'" disabled />
-      </div>
-    </div>
-    }
-
-    @if (app.fireDetails; as fire) {
-    <h3 class="section-title">2. Fire Certificate Details</h3>
-    <div class="form-grid">
-      <div class="field-group">
-        <label>Premises Address</label>
-        <input type="text" [value]="fire.premisesAddress || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Maximum Occupancy Load</label>
-        <input type="text" [value]="fire.occupancyLoad ?? '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Fire Extinguisher Count</label>
-        <input type="text" [value]="fire.extinguisherCount ?? '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Emergency Exits</label>
-        <input type="text" [value]="fire.emergencyExits ?? '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Sprinkler System Installed</label>
-        <input type="text" [value]="fire.hasSprinklerSystem ? 'Yes' : 'No'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Last Inspection Date</label>
-        <input type="text" [value]="fire.lastInspectionDate || '—'" disabled />
-      </div>
-    </div>
-    }
-
-    @if (app.occupationDetails; as occ) {
-    <h3 class="section-title">2. Occupation Certificate Details</h3>
-    <div class="form-grid">
-      <div class="field-group">
-        <label>BLUP Reference Number</label>
-        <input type="text" [value]="occ.blupReferenceNumber || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Construction Completion Date</label>
-        <input type="text" [value]="occ.completionDate || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Certified Architect / Engineer</label>
-        <input type="text" [value]="occ.certifiedArchitectName || '—'" disabled />
-      </div>
-      <div class="field-group">
-        <label>Intended Occupancy Type</label>
-        <input type="text" [value]="occ.intendedOccupancyType || '—'" disabled />
-      </div>
-    </div>
-    }
     <div class="view-actions">
+      @if (isEditable()) {
+      <div class="review-action-row">
+        <a
+          [routerLink]="['/my-applications/drafts', app.applicationId || app.id, 'edit']"
+          class="gov-btn-secondary"
+        >
+          Back to Step Form
+        </a>
+
+        <button
+          type="button"
+          class="gov-btn-secondary"
+          [disabled]="saving() || submitting()"
+          (click)="saveChanges()"
+        >
+          {{ saving() ? 'Saving...' : 'Save Changes' }}
+        </button>
+
+        <button
+          type="button"
+          class="gov-btn-primary"
+          [disabled]="saving() || submitting()"
+          (click)="submitApplication()"
+        >
+          {{ submitting() ? 'Submitting...' : 'Submit Application' }}
+        </button>
+      </div>
+      } @else {
       <a routerLink="/my-applications/applications" class="gov-btn-secondary">
         Back to Applications
       </a>
+      }
 
-      @if (canDelete) {
+      @if (canDelete()) {
       <button
         type="button"
         class="gov-btn-danger"
@@ -213,10 +271,14 @@
         aria-labelledby="delete-modal-title"
         (click)="$event.stopPropagation()"
       >
-        <h2 id="delete-modal-title" class="modal-title">Are you sure?</h2>
+        <h3 id="delete-modal-title" class="modal-title">
+          Delete Application #{{ app.applicationId || app.id }}?
+        </h3>
         <p class="modal-body">
-          This will permanently delete application
-          <strong>{{ application()?.applicationNo }}</strong>. This action cannot be undone.
+          This action is permanent and cannot be undone.
+          @if (!deleteReady()) {
+          Please wait <strong>{{ countdown() }}s</strong> before confirming.
+          }
         </p>
 
         <div class="modal-actions">
@@ -238,14 +300,14 @@
           >
             <span class="fill-bar"></span>
             <span class="btn-label">
-            @if (deleting()) {
-              Deleting...
-            } @else if (!deleteReady()) {
-              Delete ({{ countdown() }}s)
-            } @else {
-              Delete Application
-            }
-          </span>
+              @if (deleting()) {
+                Deleting...
+              } @else if (!deleteReady()) {
+                Delete ({{ countdown() }}s)
+              } @else {
+                Delete Application
+              }
+            </span>
           </button>
         </div>
       </div>
@@ -253,6 +315,4 @@
     }
   </div>
   }
-
 </div>
-

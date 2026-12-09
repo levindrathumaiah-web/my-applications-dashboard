@@ -2,9 +2,8 @@
 <section class="hero">
   <h2>{{ isAdmin() ? 'All Applications' : 'My Applications' }}</h2>
 </section>
-}
-@if (!isFormRoute()) {
-<nav class="sub-nav">
+
+<nav class="sub-nav" aria-label="Application views">
   <a
     routerLink="/my-applications/applications"
     routerLinkActive="active"
@@ -24,7 +23,7 @@
     routerLink="/my-applications/new"
     routerLinkActive="active"
     class="new-draft-btn">
-    New Draft
+    + New Application
   </a>
   }
 </nav>

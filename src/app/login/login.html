@@ -46,7 +46,7 @@
         </div>
         } @else {
         @if (errorMessage()) {
-        <div class="error-banner">{{ errorMessage() }}</div>
+        <div class="error-banner" role="alert">{{ errorMessage() }}</div>
         }
 
         <form class="step-form" (ngSubmit)="onSubmit()">

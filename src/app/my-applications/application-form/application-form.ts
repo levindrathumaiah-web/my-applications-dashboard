@@ -1,77 +1,41 @@
-import { Component, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Subject, Subscription, debounceTime, switchMap, tap } from 'rxjs';
+import { EMPTY, Subject, Subscription, catchError, concatMap, debounceTime, tap } from 'rxjs';
 import { ApplicationService } from '../../services/application';
 import { AuthService } from '../../services/auth';
+import {
+  APPLICANT_DOC_INFO,
+  COMPANY_DOC_INFO,
+  DetailKey,
+  GovError,
+  PERMIT_CONFIGS,
+  PermitConfig,
+  PermitDocumentStep,
+  StepStatus,
+} from './permit-form.config';
+import {
+  ApplicantFormModel,
+  StepProgress,
+  UniversalProgress,
+  buildApplicationPayload,
+  calculateUniversalProgress,
+  isPermitRuleValid,
+  validateApplicantFields,
+  validateCompanyFields,
+} from './permit-form.utils';
 
-export interface GovError {
-  fieldId: string;
-  message: string;
-}
-
-export interface StepGuide {
-  title: string;
-  guidance: string;
+export interface SidebarDocStep {
+  index: number;
+  id: string;
+  stepTitle: string;
+  documentName: string;
+  whereToLook: string;
   documents: string[];
+  kind: 'applicant' | 'company' | 'permit-doc';
+  permitDoc?: PermitDocumentStep;
 }
-
-export type StepStatus = 'complete' | 'partial' | 'empty';
-
-const STEP_1_PERMIT_GUIDES: Record<string, StepGuide> = {
-  'Land Conversion Permit': {
-    title: 'Land Conversion Permit (LCP)',
-    guidance:
-      'Required before converting agricultural land into residential, commercial, industrial, or institutional use under the Sugar Industry Efficiency Act.',
-    documents: [
-      'Title deed & transcription volume/number',
-      'Site location plan & survey report (land area in sqm)',
-      'Clearance or no-objection from relevant agricultural authorities',
-    ],
-  },
-  'Building and Land Use Permit': {
-    title: 'Building & Land Use Permit (BLUP)',
-    guidance:
-      'Mandatory prior to starting any new building construction, structural extension, or change of economic activity within a Municipal or District Council area.',
-    documents: [
-      'Architectural & site layout plans',
-      'Title deed or lease agreement',
-      'Total floor area (sqm) & number of floors',
-      'Land Conversion Permit reference (if agricultural land)',
-    ],
-  },
-  'Fire Safety Plan': {
-    title: 'Fire Safety Plan (FSP)',
-    guidance:
-      'Technical fire protection design approval issued by the Mauritius Fire and Rescue Service (MFRS) before constructing or modifying commercial or multi-storey buildings.',
-    documents: [
-      'Fire safety engineering drawings & evacuation routes',
-      'Fire alarm & detection system specifications',
-      'Registered fire engineer credentials',
-    ],
-  },
-  'Fire Certificate': {
-    title: 'Fire Certificate',
-    guidance:
-      'Operational compliance certificate confirming that active premises meet MFRS fire safety standards, occupancy limits, and firefighting equipment requirements.',
-    documents: [
-      'Approved Fire Safety Plan reference',
-      'Latest fire equipment & sprinkler inspection record',
-      'Maximum occupancy load & emergency exit count',
-    ],
-  },
-  'Occupation Certificate': {
-    title: 'Occupation Certificate',
-    guidance:
-      'Final clearance certifying that completed construction works strictly conform to the approved BLUP and Fire Certificate before the building can be occupied or operated.',
-    documents: [
-      'Approved BLUP reference number',
-      'Architect completion & structural conformity certificate',
-      'Valid Fire Certificate for the premises',
-    ],
-  },
-};
 
 @Component({
   selector: 'app-application-form',
@@ -81,7 +45,15 @@ const STEP_1_PERMIT_GUIDES: Record<string, StepGuide> = {
   styleUrl: './application-form.css',
 })
 export class ApplicationForm implements OnInit, OnDestroy {
-  step = signal<1 | 2 | 3 | 4 | 5>(1);
+  private route = inject(ActivatedRoute);
+  private router = inject(Router);
+  private applicationService = inject(ApplicationService);
+  private authService = inject(AuthService);
+
+  // Setup phase (1 = Permit Type, 2 = Transaction Type, 'done' = Document Workspace)
+  setupStep = signal<1 | 2 | 'done'>(1);
+  activeDocIndex = signal<number>(0);
+
   permits = signal<any[]>([]);
   transactionTypes = signal<any[]>([]);
   saving = signal<boolean>(false);
@@ -90,15 +62,22 @@ export class ApplicationForm implements OnInit, OnDestroy {
   errors = signal<GovError[]>([]);
 
   editDraftId: number | null = null;
+  applicantId: number | null = null;
   selectedPermitId: number | null = null;
   selectedTransactionTypeId: number | null = null;
-  companyStepVisited = false;
 
-  applicantForm = {
+  private isHydratingDraft = false;
+  private autoSave$ = new Subject<void>();
+  private autoSaveSub?: Subscription;
+
+  applicantForm: ApplicantFormModel = {
     firstName: '',
     lastName: '',
+    nicOrPassport: '',
+    email: '',
+    phoneNumber: '',
     address: '',
-    isCompany: false,
+    isCompany: null,
     companyName: '',
     brn: '',
   };
@@ -142,16 +121,6 @@ export class ApplicationForm implements OnInit, OnDestroy {
     intendedOccupancyType: '',
   };
 
-  private autoSave$ = new Subject<void>();
-  private autoSaveSub?: Subscription;
-
-  constructor(
-    private route: ActivatedRoute,
-    private router: Router,
-    private applicationService: ApplicationService,
-    private authService: AuthService,
-  ) {}
-
   ngOnInit(): void {
     this.applicationService.getPermits().subscribe((data) => {
       this.permits.set(data);
@@ -164,7 +133,7 @@ export class ApplicationForm implements OnInit, OnDestroy {
         );
         if (matched) {
           this.selectedPermitId = matched.permitId;
-          this.step.set(2);
+          this.setupStep.set(2);
         }
       }
     });
@@ -179,16 +148,23 @@ export class ApplicationForm implements OnInit, OnDestroy {
       this.loadDraftForEditing(this.editDraftId);
     }
 
-    // Debounced auto-save: persists draft 1.2s after changes in Steps 3, 4, or 5
     this.autoSaveSub = this.autoSave$
       .pipe(
         debounceTime(1200),
         tap(() => this.saveStatus.set('saving')),
-        switchMap(() => this.persistApplication('Draft')),
+        concatMap(() =>
+          this.persistApplication('Draft').pipe(
+            catchError((err) => {
+              console.error('Auto-save error:', err);
+              this.saveStatus.set('error');
+              return EMPTY;
+            }),
+          ),
+        ),
       )
-      .subscribe({
-        next: (saved: any) => {
-          if (!this.editDraftId && saved?.applicationId) {
+      .subscribe((saved: any) => {
+        if (saved?.applicationId) {
+          if (!this.editDraftId) {
             this.editDraftId = saved.applicationId;
             window.history.replaceState(
               {},
@@ -196,18 +172,25 @@ export class ApplicationForm implements OnInit, OnDestroy {
               `/my-applications/drafts/${saved.applicationId}/edit`,
             );
           }
-          this.saveStatus.set('saved');
-          this.lastSavedAt.set(
-            new Date().toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            }),
-          );
-        },
-        error: () => {
-          this.saveStatus.set('error');
-        },
+          if (saved.applicant?.applicantId) {
+            this.applicantId = saved.applicant.applicantId;
+          }
+          const cfg = this.activePermitConfig;
+          if (cfg && saved?.[cfg.detailKey]) {
+            const nonNullSaved = Object.fromEntries(
+              Object.entries(saved[cfg.detailKey]).filter(([, v]) => v !== null && v !== undefined),
+            );
+            Object.assign(this[cfg.detailKey], nonNullSaved);
+          }
+        }
+        this.saveStatus.set('saved');
+        this.lastSavedAt.set(
+          new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+        );
       });
   }
 
@@ -216,70 +199,91 @@ export class ApplicationForm implements OnInit, OnDestroy {
   }
 
   onFieldChange(): void {
-    if (
-      (this.step() === 3 || this.step() === 4 || this.step() === 5) &&
-      this.selectedPermitId &&
-      this.selectedTransactionTypeId
-    ) {
+    if (this.isHydratingDraft || this.saving()) return;
+    const userId = this.authService.currentUser()?.userId;
+    if (userId && this.selectedPermitId) {
       this.autoSave$.next();
     }
   }
 
   private loadDraftForEditing(id: number): void {
     const userId = this.authService.currentUser()?.userId;
+    this.isHydratingDraft = true;
 
-    this.applicationService.getApplications().subscribe((apps) => {
-      const draft = apps.find(
-        (a) =>
-          a.applicationId === id &&
-          a.applicant?.user?.userId === userId &&
-          a.status?.statusName === 'Draft',
-      );
+    this.applicationService.getApplications().subscribe({
+      next: (apps) => {
+        const draft = apps.find(
+          (a) =>
+            a.applicationId === id &&
+            a.applicant?.user?.userId === userId &&
+            a.status?.statusName === 'Draft',
+        );
 
-      if (!draft) {
-        this.router.navigate(['/my-applications/drafts']);
-        return;
-      }
+        if (!draft) {
+          this.isHydratingDraft = false;
+          this.router.navigate(['/my-applications/drafts']);
+          return;
+        }
 
-      if (draft.applicant) {
-        this.applicantForm = {
-          firstName: draft.applicant.firstName ?? '',
-          lastName: draft.applicant.lastName ?? '',
-          address: draft.applicant.address ?? '',
-          isCompany: !!draft.applicant.company,
-          companyName: draft.applicant.company?.companyName ?? '',
-          brn: draft.applicant.company?.brn ?? '',
-        };
-      }
+        if (draft.applicant) {
+          this.applicantId = draft.applicant.applicantId ?? null;
+          this.applicantForm = {
+            firstName:
+              draft.applicant.firstName === 'Draft' ? '' : (draft.applicant.firstName ?? ''),
+            lastName:
+              draft.applicant.lastName === 'Applicant' ? '' : (draft.applicant.lastName ?? ''),
+            nicOrPassport:
+              draft.applicant.nicOrPassport === 'PENDING'
+                ? ''
+                : (draft.applicant.nicOrPassport ?? ''),
+            email:
+              draft.applicant.email === 'draft@pending.mu' ? '' : (draft.applicant.email ?? ''),
+            phoneNumber:
+              draft.applicant.phoneNumber === '00000000' ? '' : (draft.applicant.phoneNumber ?? ''),
+            address:
+              draft.applicant.address === 'Pending address' ? '' : (draft.applicant.address ?? ''),
+            isCompany: draft.applicant.company ? true : draft.transactionType ? false : null,
+            companyName: draft.applicant.company?.companyName ?? '',
+            brn: draft.applicant.company?.brn ?? '',
+          };
+        }
 
-      this.selectedPermitId = draft.permit?.permitId ?? null;
-      this.selectedTransactionTypeId = draft.transactionType?.transactionTypeId ?? null;
-      this.companyStepVisited = true;
+        this.selectedPermitId = draft.permit?.permitId ?? null;
+        this.selectedTransactionTypeId = draft.transactionType?.transactionTypeId ?? null;
 
-      if (draft.lcpDetails) this.lcpDetails = { ...this.lcpDetails, ...draft.lcpDetails };
-      if (draft.blupDetails) this.blupDetails = { ...this.blupDetails, ...draft.blupDetails };
-      if (draft.fspDetails) this.fspDetails = { ...this.fspDetails, ...draft.fspDetails };
-      if (draft.fireDetails) this.fireDetails = { ...this.fireDetails, ...draft.fireDetails };
-      if (draft.occupationDetails) {
-        this.occupationDetails = { ...this.occupationDetails, ...draft.occupationDetails };
-      }
+        for (const key of [
+          'lcpDetails',
+          'blupDetails',
+          'fspDetails',
+          'fireDetails',
+          'occupationDetails',
+        ] as DetailKey[]) {
+          if (draft[key]) {
+            (this[key] as any) = { ...this[key], ...draft[key] };
+          }
+        }
 
-      this.step.set(5);
+        if (this.selectedPermitId && this.selectedTransactionTypeId) {
+          this.setupStep.set('done');
+          const steps = this.documentSteps;
+          const nextIdx = steps.findIndex((s) => this.getDocStepStatus(s) !== 'complete');
+          this.activeDocIndex.set(nextIdx >= 0 ? nextIdx : 0);
+        } else if (this.selectedPermitId) {
+          this.setupStep.set(2);
+        } else {
+          this.setupStep.set(1);
+        }
+
+        setTimeout(() => (this.isHydratingDraft = false), 0);
+      },
+      error: () => {
+        this.isHydratingDraft = false;
+      },
     });
   }
 
   get selectedPermit(): any {
     return this.permits().find((p) => p.permitId === Number(this.selectedPermitId));
-  }
-
-  get permitThemeClass(): string {
-    const name = this.selectedPermit?.permitName;
-    if (name === 'Land Conversion Permit') return 'permit-theme-lcp';
-    if (name === 'Building and Land Use Permit') return 'permit-theme-blup';
-    if (name === 'Fire Safety Plan') return 'permit-theme-fsp';
-    if (name === 'Fire Certificate') return 'permit-theme-fire';
-    if (name === 'Occupation Certificate') return 'permit-theme-occ';
-    return 'permit-theme-default';
   }
 
   get selectedTransactionType(): any {
@@ -288,282 +292,91 @@ export class ApplicationForm implements OnInit, OnDestroy {
     );
   }
 
+  private get activePermitConfig(): PermitConfig | undefined {
+    return PERMIT_CONFIGS[this.selectedPermit?.permitName];
+  }
+
+  get activeDetailModel(): Record<string, any> {
+    const key = this.activePermitConfig?.detailKey;
+    return key ? (this[key] as Record<string, any>) : {};
+  }
+
+  get permitThemeClass(): string {
+    return this.activePermitConfig?.themeClass ?? 'permit-theme-default';
+  }
+
+  get documentSteps(): SidebarDocStep[] {
+    const base: SidebarDocStep[] = [
+      {
+        index: 0,
+        id: 'doc-applicant-nic',
+        stepTitle: APPLICANT_DOC_INFO.stepTitle,
+        documentName: APPLICANT_DOC_INFO.documentName,
+        whereToLook: APPLICANT_DOC_INFO.whereToLook,
+        documents: APPLICANT_DOC_INFO.documents,
+        kind: 'applicant',
+      },
+      {
+        index: 1,
+        id: 'doc-company-brn',
+        stepTitle: COMPANY_DOC_INFO.stepTitle,
+        documentName: COMPANY_DOC_INFO.documentName,
+        whereToLook: COMPANY_DOC_INFO.whereToLook,
+        documents: COMPANY_DOC_INFO.documents,
+        kind: 'company',
+      },
+    ];
+
+    const permitDocs = (this.activePermitConfig?.documentSteps ?? []).map((doc, idx) => ({
+      index: idx + 2,
+      id: doc.id,
+      stepTitle: doc.stepTitle,
+      documentName: doc.documentName,
+      whereToLook: doc.whereToLook,
+      documents: doc.documents,
+      kind: 'permit-doc' as const,
+      permitDoc: doc,
+    }));
+
+    return [...base, ...permitDocs];
+  }
+
+  get currentDocStep(): SidebarDocStep {
+    const steps = this.documentSteps;
+    const safeIndex = Math.min(this.activeDocIndex(), Math.max(steps.length - 1, 0));
+    return steps[safeIndex];
+  }
+
+  get universalProgress(): UniversalProgress {
+    return calculateUniversalProgress({
+      selectedPermitId: this.selectedPermitId,
+      selectedTransactionTypeId: this.selectedTransactionTypeId,
+      stepProgressList: this.documentSteps.map((s) => this.getDocStepProgress(s)),
+    });
+  }
+
+  get isAllPermitDetailsComplete(): boolean {
+    const cfg = this.activePermitConfig;
+    if (!cfg) return false;
+    const model = this[cfg.detailKey] as Record<string, any>;
+    return cfg.documentSteps.every((doc) =>
+      doc.fields.every((rule) => isPermitRuleValid(model, rule)),
+    );
+  }
+
   hasError(fieldId: string): string | undefined {
     return this.errors().find((e) => e.fieldId === fieldId)?.message;
   }
 
   private focusErrorSummary(): void {
-    setTimeout(() => document.getElementById('gov-error-summary')?.focus(), 0);
+    setTimeout(() => {
+      const el = document.querySelector<HTMLElement>('.gov-error-summary');
+      el?.focus();
+    }, 0);
   }
 
-  // SIDEBAR NAVIGATION & LIVE STEP STATUS
-  goToStep(targetStep: 1 | 2 | 3 | 4 | 5): void {
-    if (this.editDraftId && (targetStep === 1 || targetStep === 2)) {
-      return;
-    }
-    if (targetStep === 4) {
-      this.companyStepVisited = true;
-    }
-    this.errors.set([]);
-    this.step.set(targetStep);
-  }
-
-  getStepStatus(stepNum: 1 | 2 | 3 | 4 | 5): StepStatus {
-    if (stepNum === 1) {
-      return this.selectedPermitId ? 'complete' : 'empty';
-    }
-
-    if (stepNum === 2) {
-      return this.selectedTransactionTypeId ? 'complete' : 'empty';
-    }
-
-    if (stepNum === 3) {
-      const filled = [
-        this.applicantForm.firstName.trim(),
-        this.applicantForm.lastName.trim(),
-        this.applicantForm.address.trim(),
-      ].filter(Boolean).length;
-      if (filled === 3) return 'complete';
-      if (filled > 0) return 'partial';
-      return 'empty';
-    }
-
-    if (stepNum === 4) {
-      if (!this.applicantForm.isCompany) {
-        return this.companyStepVisited || this.editDraftId ? 'complete' : 'empty';
-      }
-      const hasName = !!this.applicantForm.companyName.trim();
-      const hasBrn = !!this.applicantForm.brn.trim();
-      if (hasName && hasBrn) return 'complete';
-      if (hasName || hasBrn) return 'partial';
-      return 'partial';
-    }
-
-    if (stepNum === 5) {
-      const permitName = this.selectedPermit?.permitName;
-      if (!permitName) return 'empty';
-
-      let filled = 0;
-      let total = 0;
-
-      if (permitName === 'Land Conversion Permit') {
-        total = 4;
-        if (this.lcpDetails.siteAddress.trim()) filled++;
-        if (this.lcpDetails.titleDeedNumber.trim()) filled++;
-        if (this.lcpDetails.landAreaSqm && this.lcpDetails.landAreaSqm > 0) filled++;
-        if (this.lcpDetails.proposedLandUse.trim()) filled++;
-      } else if (permitName === 'Building and Land Use Permit') {
-        total = 6;
-        if (this.blupDetails.siteAddress.trim()) filled++;
-        if (this.blupDetails.localAuthority.trim()) filled++;
-        if (this.blupDetails.developmentCategory.trim()) filled++;
-        if (this.blupDetails.natureOfWorks.trim()) filled++;
-        if (this.blupDetails.floorAreaSqm && this.blupDetails.floorAreaSqm > 0) filled++;
-        if (this.blupDetails.numberOfFloors && this.blupDetails.numberOfFloors >= 1) filled++;
-      } else if (permitName === 'Fire Safety Plan') {
-        total = 4;
-        if (this.fspDetails.buildingType.trim()) filled++;
-        if (this.fspDetails.numberOfFloors && this.fspDetails.numberOfFloors >= 1) filled++;
-        if (this.fspDetails.alarmSystemType.trim()) filled++;
-        if (this.fspDetails.fireEngineerName.trim()) filled++;
-      } else if (permitName === 'Fire Certificate') {
-        total = 5;
-        if (this.fireDetails.premisesAddress.trim()) filled++;
-        if (this.fireDetails.occupancyLoad && this.fireDetails.occupancyLoad >= 1) filled++;
-        if (
-          this.fireDetails.extinguisherCount !== null &&
-          this.fireDetails.extinguisherCount >= 0
-        ) {
-          filled++;
-        }
-        if (this.fireDetails.emergencyExits && this.fireDetails.emergencyExits >= 1) filled++;
-        if (this.fireDetails.lastInspectionDate) filled++;
-      } else if (permitName === 'Occupation Certificate') {
-        total = 4;
-        if (this.occupationDetails.blupReferenceNumber.trim()) filled++;
-        if (this.occupationDetails.completionDate) filled++;
-        if (this.occupationDetails.certifiedArchitectName.trim()) filled++;
-        if (this.occupationDetails.intendedOccupancyType.trim()) filled++;
-      }
-
-      if (filled === 0) return 'empty';
-      if (filled === total) return 'complete';
-      return 'partial';
-    }
-
-    return 'empty';
-  }
-
-  get currentStepGuide(): StepGuide {
-    const current = this.step();
-    const permitName = this.selectedPermit?.permitName;
-
-    if (current === 1) {
-      if (permitName && STEP_1_PERMIT_GUIDES[permitName]) {
-        return STEP_1_PERMIT_GUIDES[permitName];
-      }
-
-      return {
-        title: 'Choosing a permit',
-        guidance:
-          'Select a permit or licence on the left to view its definition, statutory purpose, and required information.',
-        documents: [
-          'Project brief or site development scope',
-          'Previous EDB / local authority reference (if applicable)',
-        ],
-      };
-    }
-
-    if (current === 2) {
-      return {
-        title: 'Transaction type',
-        guidance:
-          'Choose New Application for first-time submissions, Renewal for expiring permits, or Amendment if modifying approved plans.',
-        documents: [
-          'Existing permit certificate (for renewals or amendments)',
-          'Summary of proposed modifications (for amendments)',
-        ],
-      };
-    }
-
-    if (current === 3) {
-      return {
-        title: 'Applicant details',
-        guidance:
-          'Provide the legal first name, surname, and correspondence address of the individual submitting or representing the application.',
-        documents: [
-          'National Identity Card (NIC) or valid Passport',
-          'Proof of residential or correspondence address',
-          'Letter of authorisation (if applying as an agent or representative)',
-        ],
-      };
-    }
-
-    if (current === 4) {
-      return {
-        title: 'Company registration',
-        guidance:
-          'Select Yes if the permit will be held by a corporate entity. Ensure the company name and BRN match the Corporate and Business Registration Department (CBRD) records.',
-        documents: [
-          'Business Registration Card (BRN)',
-          'Certificate of Incorporation',
-          'Board resolution or director signatory mandate',
-        ],
-      };
-    }
-
-    // STEP 5: Permit-specific guidance & documents
-    if (permitName === 'Land Conversion Permit') {
-      return {
-        title: 'Land Conversion Permit',
-        guidance:
-          'Provide the exact site location, transcription volume/number from the title deed, total area in square metres, and intended zoning use.',
-        documents: [
-          'Title Deed (Transcription Volume & Number)',
-          'Site Plan & Location Plan (1:2500 / 1:10000)',
-          'Surveyor’s Pinning / Boundary Report',
-        ],
-      };
-    }
-
-    if (permitName === 'Building and Land Use Permit') {
-      return {
-        title: 'Building & Land Use Permit',
-        guidance:
-          'Enter the municipal or district council jurisdiction, development category, total floor area across all levels, and number of storeys.',
-        documents: [
-          'Architectural & Structural Drawings',
-          'Title Deed or Lease Agreement',
-          'Land Conversion Permit (if agricultural land)',
-          'Cadastral / Location Plan',
-        ],
-      };
-    }
-
-    if (permitName === 'Fire Safety Plan') {
-      return {
-        title: 'Fire Safety Plan',
-        guidance:
-          'Specify the building classification, storey count, fire detection/alarm specification, and the registered fire safety engineer.',
-        documents: [
-          'Fire Strategy & Evacuation Layout Plans',
-          'Alarm & Detection System Specifications',
-          'Registered Fire Engineer Declaration',
-        ],
-      };
-    }
-
-    if (permitName === 'Fire Certificate') {
-      return {
-        title: 'Fire Certificate',
-        guidance:
-          'Confirm maximum occupancy load, fire extinguisher count, number of emergency exits, sprinkler installation, and the date of your last fire inspection.',
-        documents: [
-          'Approved Fire Safety Plan reference',
-          'Fire Extinguisher & Sprinkler Maintenance Certificate',
-          'Latest Mauritius Fire and Rescue Service (MFRS) Inspection Report',
-        ],
-      };
-    }
-
-    if (permitName === 'Occupation Certificate') {
-      return {
-        title: 'Occupation Certificate',
-        guidance:
-          'Provide your approved BLUP reference number, structural completion date, certifying architect, and final occupancy classification.',
-        documents: [
-          'Approved Building and Land Use Permit (BLUP)',
-          'Architect’s Certificate of Completion',
-          'Valid Fire Certificate & Utility Clearance',
-        ],
-      };
-    }
-
-    return {
-      title: 'Permit details',
-      guidance: 'Complete all required technical fields for your selected permit.',
-      documents: ['Supporting technical plans and certificates'],
-    };
-  }
-
-  getStepValue(stepNum: 1 | 2 | 3 | 4 | 5): string {
-    if (stepNum === 1) {
-      return this.selectedPermit?.permitName || 'Not selected';
-    }
-    if (stepNum === 2) {
-      return this.selectedTransactionType?.transactionType || 'Not selected';
-    }
-    if (stepNum === 3) {
-      const fullName =
-        `${this.applicantForm.firstName.trim()} ${this.applicantForm.lastName.trim()}`.trim();
-      return fullName || 'Not entered';
-    }
-    if (stepNum === 4) {
-      if (!this.applicantForm.isCompany) {
-        return this.companyStepVisited || this.editDraftId
-          ? 'Individual (No company)'
-          : 'Not confirmed';
-      }
-      if (this.applicantForm.companyName.trim() && this.applicantForm.brn.trim()) {
-        return `${this.applicantForm.companyName.trim()} (${this.applicantForm.brn.trim()})`;
-      }
-      return (
-        this.applicantForm.companyName.trim() ||
-        this.applicantForm.brn.trim() ||
-        'Company details pending'
-      );
-    }
-    if (stepNum === 5) {
-      const status = this.getStepStatus(5);
-      if (status === 'complete') return 'All required fields filled';
-      if (status === 'partial') return 'In progress';
-      return 'Not started';
-    }
-    return '';
-  }
-
-  // STEP 1 -> STEP 2
-  submitPermitStep(): void {
+  // PHASE 1A: Permit selection -> Setup Step 2
+  submitSetupPermit(): void {
     if (!this.selectedPermitId) {
       this.errors.set([
         { fieldId: 'permit-0', message: 'Select the type of permit you want to apply for' },
@@ -572,224 +385,182 @@ export class ApplicationForm implements OnInit, OnDestroy {
       return;
     }
     this.errors.set([]);
-    this.step.set(2);
+    this.setupStep.set(2);
+    this.onFieldChange();
   }
 
-  // STEP 2 -> STEP 3
-  submitTransactionStep(): void {
+  // PHASE 1B: Transaction selection -> Document Workspace
+  submitSetupTransaction(): void {
     if (!this.selectedTransactionTypeId) {
       this.errors.set([{ fieldId: 'tx-0', message: 'Select a transaction type to continue' }]);
       this.focusErrorSummary();
       return;
     }
     this.errors.set([]);
-    this.step.set(3);
+    this.setupStep.set('done');
+    this.activeDocIndex.set(0);
+    this.onFieldChange();
   }
 
-  // STEP 3 -> STEP 4
-  validateApplicantStep(): boolean {
-    const list: GovError[] = [];
-
-    if (!this.applicantForm.firstName.trim()) {
-      list.push({ fieldId: 'firstName', message: 'Enter the applicant first name' });
-    }
-    if (!this.applicantForm.lastName.trim()) {
-      list.push({ fieldId: 'lastName', message: 'Enter the applicant last name' });
-    }
-    if (!this.applicantForm.address.trim()) {
-      list.push({ fieldId: 'applicantAddress', message: 'Enter the correspondence address' });
-    }
-
-    this.errors.set(list);
-    if (list.length > 0) {
-      this.focusErrorSummary();
-      return false;
-    }
-    return true;
-  }
-
-  submitApplicantStep(): void {
-    if (!this.validateApplicantStep()) {
-      return;
-    }
-    this.companyStepVisited = true;
+  editSetupPhase(target: 1 | 2 = 1): void {
     this.errors.set([]);
-    this.step.set(4);
+    this.setupStep.set(target);
   }
 
-  // STEP 4 -> STEP 5
-  validateCompanyStep(): boolean {
-    const list: GovError[] = [];
-
-    if (this.applicantForm.isCompany) {
-      if (!this.applicantForm.companyName.trim()) {
-        list.push({ fieldId: 'companyName', message: 'Enter the registered company name' });
-      }
-      if (!this.applicantForm.brn.trim()) {
-        list.push({ fieldId: 'brn', message: 'Enter the Business Registration Number (BRN)' });
-      }
-    }
-
-    this.errors.set(list);
-    if (list.length > 0) {
-      this.focusErrorSummary();
-      return false;
-    }
-    return true;
-  }
-
-  submitCompanyStep(): void {
-    if (!this.validateCompanyStep()) {
-      return;
-    }
+  // PHASE 2: Step navigation & field-level progress
+  goToDocStep(index: number): void {
     this.errors.set([]);
-    this.step.set(5);
+    this.activeDocIndex.set(index);
   }
 
-  // STEP 5 VALIDATION FOR FINAL SUBMISSION
-  private validatePermitDetailsStep(): boolean {
-    if (!this.validateApplicantStep()) {
-      this.step.set(3);
-      return false;
-    }
-    if (!this.validateCompanyStep()) {
-      this.step.set(4);
-      return false;
-    }
-
-    const list: GovError[] = [];
-    const permitName = this.selectedPermit?.permitName;
-
-    if (permitName === 'Land Conversion Permit') {
-      if (!this.lcpDetails.siteAddress.trim()) {
-        list.push({ fieldId: 'lcpSiteAddress', message: 'Enter the site address' });
-      }
-      if (!this.lcpDetails.titleDeedNumber.trim()) {
-        list.push({ fieldId: 'lcpTitleDeed', message: 'Enter the title deed number' });
-      }
-      if (!this.lcpDetails.landAreaSqm || this.lcpDetails.landAreaSqm <= 0) {
-        list.push({ fieldId: 'lcpLandArea', message: 'Enter a valid land area in square metres' });
-      }
-      if (!this.lcpDetails.proposedLandUse.trim()) {
-        list.push({ fieldId: 'lcpLandUse', message: 'Enter the proposed land use' });
-      }
-    } else if (permitName === 'Building and Land Use Permit') {
-      if (!this.blupDetails.siteAddress.trim()) {
-        list.push({ fieldId: 'blupSiteAddress', message: 'Enter the site address' });
-      }
-      if (!this.blupDetails.localAuthority.trim()) {
-        list.push({ fieldId: 'blupLocalAuth', message: 'Enter the local authority' });
-      }
-      if (!this.blupDetails.developmentCategory.trim()) {
-        list.push({ fieldId: 'blupDevCat', message: 'Enter the development category' });
-      }
-      if (!this.blupDetails.natureOfWorks.trim()) {
-        list.push({ fieldId: 'blupWorks', message: 'Enter the nature of works' });
-      }
-      if (!this.blupDetails.floorAreaSqm || this.blupDetails.floorAreaSqm <= 0) {
-        list.push({
-          fieldId: 'blupFloorArea',
-          message: 'Enter a valid floor area in square metres',
-        });
-      }
-      if (!this.blupDetails.numberOfFloors || this.blupDetails.numberOfFloors < 1) {
-        list.push({ fieldId: 'blupFloors', message: 'Enter at least 1 floor' });
-      }
-    } else if (permitName === 'Fire Safety Plan') {
-      if (!this.fspDetails.buildingType.trim()) {
-        list.push({ fieldId: 'fspBuildingType', message: 'Enter the building type' });
-      }
-      if (!this.fspDetails.numberOfFloors || this.fspDetails.numberOfFloors < 1) {
-        list.push({ fieldId: 'fspFloors', message: 'Enter the number of floors' });
-      }
-      if (!this.fspDetails.alarmSystemType.trim()) {
-        list.push({ fieldId: 'fspAlarm', message: 'Enter the alarm system type' });
-      }
-      if (!this.fspDetails.fireEngineerName.trim()) {
-        list.push({ fieldId: 'fspEngineer', message: 'Enter the registered fire engineer name' });
-      }
-    } else if (permitName === 'Fire Certificate') {
-      if (!this.fireDetails.premisesAddress.trim()) {
-        list.push({ fieldId: 'fireAddress', message: 'Enter the premises address' });
-      }
-      if (!this.fireDetails.occupancyLoad || this.fireDetails.occupancyLoad < 1) {
-        list.push({ fieldId: 'fireOccupancy', message: 'Enter the maximum occupancy load' });
-      }
-      if (this.fireDetails.extinguisherCount === null || this.fireDetails.extinguisherCount < 0) {
-        list.push({
-          fieldId: 'fireExtinguishers',
-          message: 'Enter the number of fire extinguishers',
-        });
-      }
-      if (!this.fireDetails.emergencyExits || this.fireDetails.emergencyExits < 1) {
-        list.push({ fieldId: 'fireExits', message: 'Enter the number of emergency exits' });
-      }
-      if (!this.fireDetails.lastInspectionDate) {
-        list.push({ fieldId: 'fireInspection', message: 'Enter the last inspection date' });
-      }
-    } else if (permitName === 'Occupation Certificate') {
-      if (!this.occupationDetails.blupReferenceNumber.trim()) {
-        list.push({ fieldId: 'occBlupRef', message: 'Enter the approved BLUP reference number' });
-      }
-      if (!this.occupationDetails.completionDate) {
-        list.push({ fieldId: 'occCompletion', message: 'Enter the building completion date' });
-      }
-      if (!this.occupationDetails.certifiedArchitectName.trim()) {
-        list.push({ fieldId: 'occArchitect', message: 'Enter the certified architect name' });
-      }
-      if (!this.occupationDetails.intendedOccupancyType.trim()) {
-        list.push({ fieldId: 'occType', message: 'Enter the intended occupancy type' });
-      }
-    } else {
-      list.push({
-        fieldId: 'permit-0',
-        message: 'Select a valid permit type before submitting',
-      });
+  getDocStepProgress(step: SidebarDocStep): StepProgress {
+    if (step.kind === 'applicant') {
+      const fields = [
+        this.applicantForm.firstName.trim(),
+        this.applicantForm.lastName.trim(),
+        this.applicantForm.nicOrPassport.trim(),
+        this.applicantForm.email.trim(),
+        this.applicantForm.phoneNumber.trim(),
+        this.applicantForm.address.trim(),
+      ];
+      const completed = fields.filter(Boolean).length;
+      const total = fields.length;
+      return {
+        completed,
+        total,
+        percent: Math.round((completed / total) * 100),
+        isComplete: completed === total,
+      };
     }
 
-    this.errors.set(list);
-    if (list.length > 0) {
-      this.focusErrorSummary();
-      return false;
+    if (step.kind === 'company') {
+      if (this.applicantForm.isCompany === null) {
+        return { completed: 0, total: 1, percent: 0, isComplete: false };
+      }
+      if (this.applicantForm.isCompany === false) {
+        return { completed: 1, total: 1, percent: 100, isComplete: true };
+      }
+      const completed =
+        1 +
+        (this.applicantForm.companyName.trim() ? 1 : 0) +
+        (this.applicantForm.brn.trim() ? 1 : 0);
+      const total = 3;
+      return {
+        completed,
+        total,
+        percent: Math.round((completed / total) * 100),
+        isComplete: completed === total,
+      };
     }
-    return true;
+
+    const doc = step.permitDoc;
+    if (!doc) return { completed: 0, total: 1, percent: 0, isComplete: false };
+
+    const requiredRules = doc.fields.filter((r) => r.rule !== 'boolean');
+    const model = this.activeDetailModel;
+    const total = Math.max(requiredRules.length, 1);
+    const completed = requiredRules.filter((r) => isPermitRuleValid(model, r)).length;
+
+    return {
+      completed,
+      total,
+      percent: Math.round((completed / total) * 100),
+      isComplete: completed === total,
+    };
+  }
+
+  getDocStepStatus(step: SidebarDocStep): StepStatus {
+    const prog = this.getDocStepProgress(step);
+    if (prog.isComplete) return 'complete';
+    return prog.completed > 0 ? 'partial' : 'empty';
+  }
+
+  getDocStepValue(step: SidebarDocStep): string {
+    if (step.kind === 'applicant') {
+      return (
+        `${this.applicantForm.firstName.trim()} ${this.applicantForm.lastName.trim()}`.trim() ||
+        'Not entered'
+      );
+    }
+    if (step.kind === 'company') {
+      if (this.applicantForm.isCompany === null) return 'Not selected';
+      if (this.applicantForm.isCompany === false) return 'Individual (No)';
+      const name = this.applicantForm.companyName.trim();
+      const brn = this.applicantForm.brn.trim();
+      return name && brn ? `${name} (${brn})` : name || brn || 'Company details pending';
+    }
+
+    const status = this.getDocStepStatus(step);
+    return status === 'complete'
+      ? 'Completed'
+      : status === 'partial'
+        ? 'In progress'
+        : 'Not entered';
+  }
+
+  private validateAllDocSteps(): { stepIndex: number; errors: GovError[] } | null {
+    for (const step of this.documentSteps) {
+      let stepErrors: GovError[] = [];
+
+      if (step.kind === 'applicant') {
+        stepErrors = validateApplicantFields(this.applicantForm);
+      } else if (step.kind === 'company') {
+        stepErrors = validateCompanyFields(this.applicantForm);
+      } else if (step.permitDoc) {
+        const model = this.activeDetailModel;
+        stepErrors = step.permitDoc.fields
+          .filter((rule) => !isPermitRuleValid(model, rule))
+          .map((rule) => ({ fieldId: rule.fieldId, message: rule.message }));
+      }
+
+      if (stepErrors.length > 0) {
+        return { stepIndex: step.index, errors: stepErrors };
+      }
+    }
+
+    return null;
+  }
+
+  submitCurrentDocStep(): void {
+    this.errors.set([]);
+
+    const nextIdx = this.activeDocIndex() + 1;
+    if (nextIdx < this.documentSteps.length) {
+      this.activeDocIndex.set(nextIdx);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  private hasAnyPermitDetailValue(model?: Record<string, any>): boolean {
+    if (!model) return false;
+    return Object.entries(model).some(([key, val]) => {
+      if (key.endsWith('Id') || key === 'application' || key === 'applicationId') return false;
+      if (typeof val === 'boolean') return val === true;
+      return val !== null && val !== undefined && String(val).trim() !== '';
+    });
   }
 
   private persistApplication(targetStatus: 'Draft' | 'Submitted') {
-    const userId = this.authService.currentUser()?.userId;
+    const userId = this.authService.currentUser()!.userId;
+    const cfg = this.activePermitConfig;
+    const detailModel = cfg ? (this[cfg.detailKey] as Record<string, any>) : undefined;
+    const includeDetails =
+      !!cfg && (targetStatus === 'Submitted' || this.hasAnyPermitDetailValue(detailModel));
 
-    const applicantPayload: any = {
-      firstName: this.applicantForm.firstName.trim(),
-      lastName: this.applicantForm.lastName.trim(),
-      address: this.applicantForm.address.trim(),
-      user: { userId },
-      company: this.applicantForm.isCompany
-        ? {
-          companyName: this.applicantForm.companyName.trim(),
-          brn: this.applicantForm.brn.trim(),
-        }
+    const payload = buildApplicationPayload({
+      userId,
+      applicantId: this.applicantId,
+      applicantForm: this.applicantForm,
+      selectedPermitId: Number(this.selectedPermitId),
+      selectedTransactionTypeId: this.selectedTransactionTypeId
+        ? Number(this.selectedTransactionTypeId)
         : null,
-    };
-
-    const payload: any = {
-      applicant: applicantPayload,
-      permit: { permitId: Number(this.selectedPermitId) },
-      transactionType: { transactionTypeId: Number(this.selectedTransactionTypeId) },
-      status: { statusName: targetStatus },
-    };
-
-    const permitName = this.selectedPermit?.permitName;
-    if (permitName === 'Land Conversion Permit') {
-      payload.lcpDetails = this.lcpDetails;
-    } else if (permitName === 'Building and Land Use Permit') {
-      payload.blupDetails = this.blupDetails;
-    } else if (permitName === 'Fire Safety Plan') {
-      payload.fspDetails = this.fspDetails;
-    } else if (permitName === 'Fire Certificate') {
-      payload.fireDetails = this.fireDetails;
-    } else if (permitName === 'Occupation Certificate') {
-      payload.occupationDetails = this.occupationDetails;
-    }
+      defaultTransactionTypeId: this.transactionTypes()[0]?.transactionTypeId ?? 1,
+      targetStatus,
+      cfg,
+      detailModel,
+      includeDetails,
+    });
 
     return this.editDraftId
       ? this.applicationService.updateApplication(this.editDraftId, payload)
@@ -798,117 +569,37 @@ export class ApplicationForm implements OnInit, OnDestroy {
 
   saveApplication(targetStatus: 'Draft' | 'Submitted'): void {
     const userId = this.authService.currentUser()?.userId;
-    if (!userId || !this.selectedPermitId || !this.selectedTransactionTypeId) {
-      this.errors.set([
-        { fieldId: 'firstName', message: 'Missing user, permit, or transaction information.' },
-      ]);
+    if (!userId || !this.selectedPermitId) {
+      this.setupStep.set(1);
+      this.errors.set([{ fieldId: 'permit-0', message: 'Select a permit type before saving.' }]);
       this.focusErrorSummary();
       return;
     }
 
-    if (targetStatus === 'Submitted' && !this.validatePermitDetailsStep()) {
-      return;
-    }
-
+    this.autoSaveSub?.unsubscribe();
     this.errors.set([]);
     this.saving.set(true);
 
-    this.persistApplication(targetStatus).subscribe({
-      next: () => {
+    this.persistApplication('Draft').subscribe({
+      next: (saved: any) => {
         this.saving.set(false);
-        this.router.navigate([
-          targetStatus === 'Draft' ? '/my-applications/drafts' : '/my-applications/applications',
-        ]);
+        const savedId = saved?.applicationId || saved?.id || this.editDraftId;
+
+        if (targetStatus === 'Submitted' && savedId) {
+          this.router.navigate(['/my-applications/applications', savedId], {
+            queryParams: { review: 'true' },
+          });
+        } else {
+          this.router.navigate(['/my-applications/drafts']);
+        }
       },
-      error: (err) => {
-        console.error(err);
+      error: (err: any) => {
+        console.error('Manual save/review failed:', err);
         this.saving.set(false);
         this.errors.set([
-          {
-            fieldId: 'firstName',
-            message: 'Failed to save application. Please verify all fields and try again.',
-          },
+          { fieldId: 'permit-0', message: 'Could not save application. Please try again.' },
         ]);
-        this.focusErrorSummary();
       },
     });
-  }
-
-  get isFormValid(): boolean {
-    if (!this.selectedPermitId || !this.selectedTransactionTypeId) {
-      return false;
-    }
-
-    // Check Step 3 (Applicant)
-    if (
-      !this.applicantForm.firstName.trim() ||
-      !this.applicantForm.lastName.trim() ||
-      !this.applicantForm.address.trim()
-    ) {
-      return false;
-    }
-
-    // Check Step 4 (Company)
-    if (
-      this.applicantForm.isCompany &&
-      (!this.applicantForm.companyName.trim() || !this.applicantForm.brn.trim())
-    ) {
-      return false;
-    }
-
-    // Check Step 5 (Permit-specific fields)
-    const permitName = this.selectedPermit?.permitName;
-    if (permitName === 'Land Conversion Permit') {
-      return !!(
-        this.lcpDetails.siteAddress.trim() &&
-        this.lcpDetails.titleDeedNumber.trim() &&
-        this.lcpDetails.landAreaSqm &&
-        this.lcpDetails.landAreaSqm > 0 &&
-        this.lcpDetails.proposedLandUse.trim()
-      );
-    }
-    if (permitName === 'Building and Land Use Permit') {
-      return !!(
-        this.blupDetails.siteAddress.trim() &&
-        this.blupDetails.localAuthority.trim() &&
-        this.blupDetails.developmentCategory.trim() &&
-        this.blupDetails.natureOfWorks.trim() &&
-        this.blupDetails.floorAreaSqm &&
-        this.blupDetails.floorAreaSqm > 0 &&
-        this.blupDetails.numberOfFloors &&
-        this.blupDetails.numberOfFloors >= 1
-      );
-    }
-    if (permitName === 'Fire Safety Plan') {
-      return !!(
-        this.fspDetails.buildingType.trim() &&
-        this.fspDetails.numberOfFloors &&
-        this.fspDetails.numberOfFloors >= 1 &&
-        this.fspDetails.alarmSystemType.trim() &&
-        this.fspDetails.fireEngineerName.trim()
-      );
-    }
-    if (permitName === 'Fire Certificate') {
-      return !!(
-        this.fireDetails.premisesAddress.trim() &&
-        this.fireDetails.occupancyLoad &&
-        this.fireDetails.occupancyLoad >= 1 &&
-        this.fireDetails.extinguisherCount !== null &&
-        this.fireDetails.extinguisherCount >= 0 &&
-        this.fireDetails.emergencyExits &&
-        this.fireDetails.emergencyExits >= 1 &&
-        this.fireDetails.lastInspectionDate
-      );
-    }
-    if (permitName === 'Occupation Certificate') {
-      return !!(
-        this.occupationDetails.blupReferenceNumber.trim() &&
-        this.occupationDetails.completionDate &&
-        this.occupationDetails.certifiedArchitectName.trim() &&
-        this.occupationDetails.intendedOccupancyType.trim()
-      );
-    }
-
-    return false;
   }
 }

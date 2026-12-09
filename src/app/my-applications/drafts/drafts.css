@@ -1,82 +1,4 @@
-.lcp {
-  background-color: lightblue;
-}
-
-.blup {
-  background-color: lightgreen;
-}
-
-.fsp {
-  background-color: khaki;
-}
-
-.fire {
-  background-color: lightcoral;
-}
-
-.occupation {
-  background-color: plum;
-}
-.table-card {
-  background: var(--white);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  overflow: hidden;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-thead {
-  background: var(--light-blue);
-  color: var(--dark);
-}
-
-th, td {
-  padding: 14px 16px;
-  text-align: left;
-  border: 1px solid var(--border);
-}
-
-th {
-  font-weight: 600;
-  font-size: 13px;
-}
-
-tbody tr:hover {
-  background: #f8fafc;
-}
-
-td a {
-  color: #2563eb;
-  font-weight: 600;
-  text-decoration: none;
-  margin-right: 12px;
-}
-
-td a:hover {
-  text-decoration: underline;
-}
-
-td button {
-  background: #fee2e2;
-  color: #b91c1c;
-  border: none;
-  padding: 4px 10px;
-  border-radius: 4px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-td button:hover {
-  background: #fecaca;
-}
-
-/* Filter Bar — Auto-Fitting Grid so 4 or 5 Fields + Buttons Align Cleanly */
+/* Filter Bar — Auto-Fitting Grid so Fields + Button Align Cleanly */
 .filter-bar {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
@@ -90,7 +12,6 @@ td button:hover {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
 }
 
-/* Filter Labels */
 .filter-bar label {
   display: flex;
   flex-direction: column;
@@ -101,8 +22,12 @@ td button:hover {
   min-width: 0;
 }
 
-/* Uniform Styling for Combo-Inputs (<input list="...">) and <select> Dropdowns */
+.filter-bar label[hidden] {
+  display: none !important;
+}
+
 .filter-bar input[type="text"],
+.filter-bar input[type="date"],
 .filter-bar select {
   width: 100%;
   height: 38px;
@@ -117,18 +42,24 @@ td button:hover {
   transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.filter-bar input[type="date"] {
+  cursor: pointer;
+}
+
 .filter-bar input[type="text"]::placeholder {
   color: #94a3b8;
   font-size: 0.84rem;
 }
 
 .filter-bar input[type="text"]:hover,
+.filter-bar input[type="date"]:hover,
 .filter-bar select:hover {
   border-color: #94a3b8;
   background-color: #ffffff;
 }
 
 .filter-bar input[type="text"]:focus,
+.filter-bar input[type="date"]:focus,
 .filter-bar select:focus {
   outline: none;
   background-color: #ffffff;
@@ -136,18 +67,21 @@ td button:hover {
   box-shadow: 0 0 0 3px rgba(11, 79, 108, 0.12);
 }
 
-/* Keep the Native Datalist Dropdown Arrow Visible & Tidy in Chrome/Edge */
-.filter-bar input[list]::-webkit-calendar-picker-indicator {
-  opacity: 0.65;
+.filter-bar input[list]::-webkit-calendar-picker-indicator,
+.filter-bar input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.75;
   cursor: pointer;
+  padding: 2px;
+  border-radius: 4px;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
 }
 
-.filter-bar input[list]:hover::-webkit-calendar-picker-indicator {
+.filter-bar input[list]:hover::-webkit-calendar-picker-indicator,
+.filter-bar input[type="date"]::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
+  background-color: #f1f5f9;
 }
 
-/* Action Buttons */
-.search-filters-button,
 .clear-filters-button {
   height: 38px;
   padding: 0 16px;
@@ -157,24 +91,10 @@ td button:hover {
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.search-filters-button {
-  background-color: #0b4f6c;
-  color: #ffffff;
-  border: 1px solid #0b4f6c;
-}
-
-.search-filters-button:hover {
-  background-color: #083b51;
-  border-color: #083b51;
-}
-
-.clear-filters-button {
   background-color: #ffffff;
   color: #475569;
   border: 1px solid #cbd5e1;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .clear-filters-button:hover {
@@ -183,30 +103,156 @@ td button:hover {
   border-color: #94a3b8;
 }
 
-/* Admin Status Dropdown inside Table */
-.status-select {
-  padding: 5px 10px;
-  font-size: 0.85rem;
-  font-weight: 500;
+/* Table Base — Matches applications.css with Blended Last Column */
+.table-card {
+  width: 100%;
+  overflow-x: auto;
+  background: transparent;
+}
+
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: transparent;
+  font-size: 14px;
+}
+
+th,
+td {
+  padding: 14px 18px;
+  text-align: left;
+  border: 1px solid #e2e8f0;
+}
+
+th:not(:last-child) {
+  background-color: #eef5fc;
   color: #0f172a;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+th:first-child {
+  border-top-left-radius: 10px;
+}
+
+th:nth-last-child(2) {
+  border-top-right-radius: 10px;
+}
+
+td:not(:last-child) {
+  background-color: #ffffff;
+  color: #1e293b;
+}
+
+/* WCAG AA Permit Accent Tints Matching application-form.css Themes */
+td.lcp,
+.lcp {
+  background-color: #ecfdf5;
+  color: #065f46;
+  font-weight: 600;
+  border-left: 4px solid #006b54;
+}
+
+td.blup,
+.blup {
+  background-color: #eff6ff;
+  color: #1e3a8a;
+  font-weight: 600;
+  border-left: 4px solid #003366;
+}
+
+td.fsp,
+.fsp {
+  background-color: #fffbeb;
+  color: #78350f;
+  font-weight: 600;
+  border-left: 4px solid #b4860b;
+}
+
+td.fire,
+.fire {
+  background-color: #fef2f2;
+  color: #991b1b;
+  font-weight: 600;
+  border-left: 4px solid #b91c1c;
+}
+
+td.occupation,
+.occupation {
+  background-color: #f5f3ff;
+  color: #4c1d95;
+  font-weight: 600;
+  border-left: 4px solid #5b21b6;
+}
+
+tbody tr:last-child td:first-child {
+  border-bottom-left-radius: 10px;
+}
+
+tbody tr:last-child td:nth-last-child(2) {
+  border-bottom-right-radius: 10px;
+}
+
+tbody tr:hover td:not(:last-child):not(.lcp):not(.blup):not(.fsp):not(.fire):not(.occupation) {
   background-color: #f8fafc;
+}
+
+th:last-child,
+td:last-child {
+  background-color: var(--background);
+  border: none;
+  padding-left: 16px;
+  padding-right: 0;
+  width: 1%;
+  white-space: nowrap;
+}
+
+.action-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.continue-link {
+  display: inline-block;
+  padding: 6px 14px;
+  background-color: #ffffff;
+  color: #1e293b;
   border: 1px solid #cbd5e1;
-  border-radius: 4px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.continue-link:hover {
+  background-color: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+
+.delete-draft-button {
+  display: inline-block;
+  padding: 6px 14px;
+  background-color: #ffffff;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
   cursor: pointer;
+  transition: all 0.15s ease;
 }
 
-.status-select:focus {
-  outline: none;
-  border-color: #0b4f6c;
-  box-shadow: 0 0 0 2px rgba(11, 79, 108, 0.15);
+.delete-draft-button:hover {
+  background-color: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
 }
 
-.status-select:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-
-/* Empty Filter Result Row */
 .empty-row {
   text-align: center;
   padding: 28px 16px;
@@ -214,14 +260,240 @@ td button:hover {
   font-style: italic;
 }
 
-/* Mobile Responsive Stacking */
-@media (max-width: 640px) {
+/* Delete Confirmation Modal */
+.draft-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 9999;
+}
+
+.modal-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  max-width: 420px;
+  width: 100%;
+  padding: 24px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+}
+
+.modal-box h4 {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.modal-box p {
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.modal-cancel-btn,
+.modal-confirm-btn {
+  padding: 8px 16px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.modal-cancel-btn {
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.modal-cancel-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.modal-confirm-btn {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1px solid #dc2626;
+}
+
+.modal-confirm-btn:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.modal-cancel-btn:disabled,
+.modal-confirm-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* =========================================================
+   MOBILE & TABLET RESPONSIVE OVERRIDES
+   ========================================================= */
+@media (max-width: 768px) {
   .filter-bar {
     grid-template-columns: 1fr;
+    padding: 14px 16px;
+    gap: 12px;
   }
 
-  .search-filters-button,
+  .filter-bar input[type="text"],
+  .filter-bar input[type="date"],
+  .filter-bar select,
+  .clear-filters-button {
+    height: 44px;
+    font-size: 16px;
+  }
+
   .clear-filters-button {
     width: 100%;
+    margin-top: 2px;
+  }
+
+  /* Convert draft rows into stacked mobile cards */
+  .table-card {
+    overflow-x: visible;
+  }
+
+  table,
+  thead,
+  tbody,
+  th,
+  td,
+  tr {
+    display: block;
+    width: 100%;
+  }
+
+  thead {
+    display: none;
+  }
+
+  tbody tr {
+    background-color: #ffffff;
+    border: 1px solid #d8dee4;
+    border-radius: 10px;
+    margin-bottom: 14px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  }
+
+  tbody tr:last-child {
+    margin-bottom: 0;
+  }
+
+  tbody tr td:not(.empty-row) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 14px;
+    border: none;
+    border-bottom: 1px solid #f1f5f9;
+    text-align: right;
+    border-radius: 0 !important;
+  }
+
+  tbody tr td:not(.empty-row):not(:last-child)::before {
+    font-size: 12px;
+    font-weight: 700;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  tbody tr td:nth-of-type(1)::before { content: "Application No"; }
+  tbody tr td:nth-of-type(2)::before { content: "Permit Type"; }
+  tbody tr td:nth-of-type(3)::before { content: "Transaction"; }
+  tbody tr td:nth-of-type(4)::before { content: "Applicant"; }
+  tbody tr td:nth-of-type(5)::before { content: "Created Date"; }
+
+  /* Card header highlight for Application No */
+  tbody tr td:nth-of-type(1) {
+    background-color: #eef5fc;
+    font-weight: 700;
+    color: #0f172a;
+    border-bottom: 1px solid #dbeafe;
+  }
+
+  /* Preserve permit accent left border cleanly inside the card */
+  tbody tr td.lcp,
+  tbody tr td.blup,
+  tbody tr td.fsp,
+  tbody tr td.fire,
+  tbody tr td.occupation {
+    border-left-width: 4px;
+    border-left-style: solid;
+  }
+
+  /* Full-width Edit + Delete action footer inside each draft card */
+  tbody tr td.draft-actions,
+  tbody tr td:last-child {
+    display: block;
+    background-color: #f8fafc;
+    padding: 12px 14px;
+    border-bottom: none;
+    white-space: normal;
+  }
+
+  tbody tr td:last-child:empty {
+    display: none;
+  }
+
+  .action-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .continue-link,
+  .delete-draft-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    font-size: 14px;
+    text-align: center;
+  }
+
+  tbody tr td.empty-row {
+    display: block;
+    text-align: center;
+    padding: 28px 16px;
+    border: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .modal-box {
+    padding: 20px 16px;
+  }
+
+  .modal-actions {
+    flex-direction: column-reverse;
+  }
+
+  .modal-cancel-btn,
+  .modal-confirm-btn {
+    width: 100%;
+    min-height: 44px;
   }
 }

@@ -1,8 +1,9 @@
-import { Component, OnInit, signal, computed } from '@angular/core';
+import { Component, OnInit, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { ApplicationService } from '../../services/application';
 import { AuthService } from '../../services/auth';
-import { RouterLink } from '@angular/router';
+import { DateRangePreset, createApplicationFilters } from '../shared/application-list.helpers';
 
 @Component({
   selector: 'app-applications',
@@ -12,102 +13,59 @@ import { RouterLink } from '@angular/router';
   styleUrl: './applications.css',
 })
 export class Applications implements OnInit {
+  private applicationService = inject(ApplicationService);
+  private authService = inject(AuthService);
+
   applications = signal<any[]>([]);
   isAdmin = computed(() => this.authService.isAdmin());
   updatingId = signal<number | null>(null);
 
-  // Live filter signals — any change immediately recalculates filteredApplications()
-  searchAppNo = signal('');
-  searchApplicant = signal('');
-  selectedStatus = signal('All');
-  selectedPermit = signal('All');
-  selectedTransaction = signal('All');
+  // Kept for the inline admin status dropdown inside table rows
+  readonly statuses = ['Submitted', 'Under Review', 'Approved', 'Rejected'];
 
-  // Dropdown options
-  statuses: string[] = ['Submitted', 'Under Review', 'Approved', 'Rejected'];
-  permitTypes: string[] = [
-    'Land Conversion Permit',
-    'Building and Land Use Permit',
-    'Fire Safety Plan',
-    'Fire Certificate',
-    'Occupation Certificate',
-  ];
-  transactionTypes: string[] = ['New', 'Renewal', 'Amendment'];
-
-  // Auto-populated datalist options from loaded applications
-  availableAppNos = computed(() => {
-    const nos = this.applications()
-      .map((app) => app.applicationNo)
-      .filter((no): no is string => !!no);
-    return Array.from(new Set(nos)).sort();
-  });
-
-  availableApplicantNames = computed(() => {
-    const names = this.applications()
-      .map((app) => `${app.applicant?.firstName ?? ''} ${app.applicant?.lastName ?? ''}`.trim())
-      .filter((name) => name.length > 0);
-    return Array.from(new Set(names)).sort();
-  });
-
-  // Live multi-filter computation
-  filteredApplications = computed(() => {
-    const appNoQuery = this.searchAppNo().trim().toLowerCase();
-    const applicantQuery = this.searchApplicant().trim().toLowerCase();
-    const statusFilter = this.selectedStatus().toLowerCase();
-    const permitFilter = this.selectedPermit().toLowerCase();
-    const transactionFilter = this.selectedTransaction().toLowerCase();
-
-    return this.applications().filter((app) => {
-      const appNo = (app.applicationNo ?? '').toLowerCase();
-      const fullName = `${app.applicant?.firstName ?? ''} ${app.applicant?.lastName ?? ''}`
-        .trim()
-        .toLowerCase();
-
-      const matchesAppNo = !appNoQuery || appNo.includes(appNoQuery);
-      const matchesApplicant = !applicantQuery || fullName.includes(applicantQuery);
-
-      const matchesStatus =
-        statusFilter === 'all' || app.status?.statusName?.toLowerCase() === statusFilter;
-
-      const matchesPermit =
-        permitFilter === 'all' || app.permit?.permitName?.toLowerCase() === permitFilter;
-
-      const matchesTransaction =
-        transactionFilter === 'all' ||
-        app.transactionType?.transactionType?.toLowerCase() === transactionFilter;
-
-      return (
-        matchesAppNo && matchesApplicant && matchesStatus && matchesPermit && matchesTransaction
-      );
-    });
-  });
-
-  constructor(
-    private applicationService: ApplicationService,
-    private authService: AuthService,
-  ) {}
+  private filters = createApplicationFilters(this.applications, true);
+  searchAppNo = this.filters.searchAppNo;
+  searchApplicant = this.filters.searchApplicant;
+  selectedStatus = this.filters.selectedStatus;
+  selectedPermit = this.filters.selectedPermit;
+  selectedTransaction = this.filters.selectedTransaction;
+  availableAppNos = this.filters.availableAppNos;
+  availableApplicantNames = this.filters.availableApplicantNames;
+  availableStatuses = this.filters.availableStatuses;
+  availablePermits = this.filters.availablePermits;
+  availableTransactions = this.filters.availableTransactions;
+  availableDates = this.filters.availableDates;
+  readonly dateRangeOptions = this.filters.availableDateRanges;
+  filteredApplications = this.filters.filtered;
+  clearFilters = this.filters.clearFilters;
+  readonly selectedDateRange = this.filters.selectedDateRange;
+  readonly customDate = this.filters.customDate;
 
   ngOnInit(): void {
     const userId = this.authService.currentUser()?.userId;
-
     this.applicationService.getApplications().subscribe((data) => {
       const scoped = this.isAdmin()
         ? data
         : data.filter((app) => app.applicant?.user?.userId === userId);
-
-      // Exclude Drafts from the Submitted Applications view (drafts live in /drafts)
       this.applications.set(
         scoped.filter((app) => app.status?.statusName?.toLowerCase() !== 'draft'),
       );
     });
   }
 
-  clearFilters(): void {
-    this.searchAppNo.set('');
-    this.searchApplicant.set('');
-    this.selectedStatus.set('All');
-    this.selectedPermit.set('All');
-    this.selectedTransaction.set('All');
+  onDateRangeChange(value: DateRangePreset, dateInput: HTMLInputElement): void {
+    this.selectedDateRange.set(value);
+    if (value !== 'custom') {
+      this.customDate.set('');
+      return;
+    }
+    setTimeout(() => {
+      try {
+        dateInput.showPicker();
+      } catch {
+        dateInput.focus();
+      }
+    });
   }
 
   changeStatus(app: any, newStatus: string): void {
@@ -115,7 +73,6 @@ export class Applications implements OnInit {
     if (!id || !newStatus || app.status?.statusName === newStatus) return;
 
     this.updatingId.set(id);
-
     this.applicationService.updateApplicationStatus(id, newStatus).subscribe({
       next: (updatedApp) => {
         this.applications.update((list) =>

@@ -1,113 +1,284 @@
+<!-- UNIVERSAL STICKY PROGRESS BAR (ONLY SHOWN IN DOCUMENT WORKSPACE) -->
+@if (setupStep() === 'done') {
+<div class="gov-universal-progress-bar" [ngClass]="permitThemeClass">
+  <div class="gov-universal-progress-bar__inner">
+    <div class="gov-universal-progress-bar__meta">
+      <div class="gov-universal-progress-bar__context">
+        <span class="gov-progress-pill">
+          <strong>Permit:</strong> {{ selectedPermit?.permitName || 'Not selected' }}
+        </span>
+        <span class="gov-progress-pill gov-progress-pill--tx">
+          <strong>Transaction:</strong> {{ selectedTransactionType?.transactionType || 'Not selected' }}
+        </span>
+        <button type="button" class="gov-link-btn gov-link-btn--sm" (click)="editSetupPhase(1)">
+          Change setup
+        </button>
+      </div>
+
+      <span class="gov-universal-progress-bar__stat">
+        Overall: <strong>{{ universalProgress.percent }}%</strong>
+        <span class="gov-universal-progress-bar__units">
+          ({{ universalProgress.completedUnits }} of {{ universalProgress.totalUnits }} fields)
+        </span>
+      </span>
+    </div>
+
+    <!-- CONTINUOUS 4-SEGMENT PROGRESS BAR (ALSO ACTS AS STEP TABS ON MOBILE) -->
+    <div
+      class="gov-segmented-progress"
+      role="progressbar"
+      [attr.aria-valuenow]="universalProgress.percent"
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
+      @for (docStep of documentSteps; track docStep.id; let i = $index) {
+      @let prog = getDocStepProgress(docStep);
+      <button
+        type="button"
+        class="gov-segmented-progress__segment"
+        [class.is-active]="activeDocIndex() === i"
+        [class.is-complete]="prog.isComplete"
+        [title]="docStep.stepTitle + ' (' + prog.completed + '/' + prog.total + ')'"
+        (click)="goToDocStep(i)"
+      >
+        <span class="gov-segmented-progress__bar-row">
+          <span class="gov-segmented-progress__track">
+            <span
+              class="gov-segmented-progress__fill"
+              [style.width.%]="prog.percent"
+            ></span>
+          </span>
+
+          <span
+            class="gov-segmented-progress__checkpoint"
+            [class.is-reached]="prog.isComplete"
+            [class.is-current]="activeDocIndex() === i"
+          >
+            @if (prog.isComplete) { ✓ } @else { {{ i + 1 }} }
+          </span>
+        </span>
+
+        <!-- VISIBLE ON MOBILE WHERE LEFT SIDEBAR IS HIDDEN -->
+        <span class="gov-segmented-progress__mobile-label">
+          <span class="gov-segmented-progress__mobile-title">{{ docStep.stepTitle }}</span>
+          <span class="gov-segmented-progress__mobile-count">{{ prog.completed }}/{{ prog.total }}</span>
+        </span>
+      </button>
+      }
+    </div>
+  </div>
+</div>
+}
+<!-- PHASE 1A: CHOOSE PERMIT TYPE -->
+@if (setupStep() === 1) {
+<div class="gov-form-shell gov-form-main" [class]="'gov-form-shell gov-form-main ' + permitThemeClass">
+  @if (errors().length > 0) {
+  <div
+    id="gov-error-summary-setup1"
+    class="gov-error-summary"
+    tabindex="-1"
+    role="alert"
+    aria-labelledby="gov-error-title-setup1"
+  >
+    <h2 id="gov-error-title-setup1" class="gov-error-summary__title">There is a problem</h2>
+    <ul class="gov-error-summary__list">
+      @for (err of errors(); track err.fieldId) {
+      <li>
+        <a [href]="'#' + err.fieldId">{{ err.message }}</a>
+      </li>
+      }
+    </ul>
+  </div>
+  }
+
+  <span class="gov-caption">Application Setup — 1 of 2</span>
+  <h1 class="gov-heading-xl">Which permit or licence do you need?</h1>
+
+  <div class="gov-form-group" [class.gov-form-group--error]="hasError('permit-0')">
+    <fieldset class="gov-fieldset">
+      @if (hasError('permit-0'); as msg) {
+      <p class="gov-error-message">{{ msg }}</p>
+      }
+      <div class="gov-radios">
+        @for (permit of permits(); track permit.permitId; let i = $index) {
+        <div class="gov-radios__item">
+          <input
+            class="gov-radios__input"
+            [id]="'permit-' + i"
+            name="permitType"
+            type="radio"
+            [value]="permit.permitId"
+            [(ngModel)]="selectedPermitId"
+            (ngModelChange)="onFieldChange()"
+          />
+          <label class="gov-radios__label" [for]="'permit-' + i">
+            {{ permit.permitName }}
+          </label>
+        </div>
+        }
+      </div>
+    </fieldset>
+  </div>
+
+  <div class="gov-button-group">
+    <a routerLink="/my-applications/drafts" class="gov-button gov-button--secondary">
+      Back to Drafts
+    </a>
+    <button
+      type="button"
+      class="gov-button"
+      [disabled]="!selectedPermitId"
+      (click)="submitSetupPermit()"
+    >
+      Next: Transaction type
+    </button>
+  </div>
+</div>
+}
+
+<!-- PHASE 1B: CHOOSE TRANSACTION TYPE -->
+@if (setupStep() === 2) {
+<div class="gov-form-shell gov-form-main" [class]="'gov-form-shell gov-form-main ' + permitThemeClass">
+  @if (errors().length > 0) {
+  <div
+    id="gov-error-summary-setup2"
+    class="gov-error-summary"
+    tabindex="-1"
+    role="alert"
+    aria-labelledby="gov-error-title-setup2"
+  >
+    <h2 id="gov-error-title-setup2" class="gov-error-summary__title">There is a problem</h2>
+    <ul class="gov-error-summary__list">
+      @for (err of errors(); track err.fieldId) {
+      <li>
+        <a [href]="'#' + err.fieldId">{{ err.message }}</a>
+      </li>
+      }
+    </ul>
+  </div>
+  }
+
+  <span class="gov-caption">Application Setup — 2 of 2 · {{ selectedPermit?.permitName }}</span>
+  <h1 class="gov-heading-xl">What type of transaction is this?</h1>
+
+  <div class="gov-form-group" [class.gov-form-group--error]="hasError('tx-0')">
+    <fieldset class="gov-fieldset">
+      @if (hasError('tx-0'); as msg) {
+      <p class="gov-error-message">{{ msg }}</p>
+      }
+      <div class="gov-radios">
+        @for (tx of transactionTypes(); track tx.transactionTypeId; let i = $index) {
+        <div class="gov-radios__item">
+          <input
+            class="gov-radios__input"
+            [id]="'tx-' + i"
+            name="transactionType"
+            type="radio"
+            [value]="tx.transactionTypeId"
+            [(ngModel)]="selectedTransactionTypeId"
+            (ngModelChange)="onFieldChange()"
+          />
+          <label class="gov-radios__label" [for]="'tx-' + i">
+            {{ tx.transactionType }}
+          </label>
+        </div>
+        }
+      </div>
+    </fieldset>
+  </div>
+
+  <div class="gov-button-group">
+    <button
+      type="button"
+      class="gov-button gov-button--secondary"
+      (click)="errors.set([]); setupStep.set(1)"
+    >
+      Back
+    </button>
+    <button
+      type="button"
+      class="gov-button"
+      [disabled]="!selectedTransactionTypeId"
+      (click)="submitSetupTransaction()"
+    >
+      Next: Start application steps
+    </button>
+    <button
+      type="button"
+      class="gov-button gov-button--secondary gov-button--right"
+      [disabled]="!selectedPermitId || saving()"
+      (click)="saveApplication('Draft')"
+    >
+      Save as draft
+    </button>
+  </div>
+</div>
+}
+
+<!-- PHASE 2: 3-COLUMN WORKSPACE (DESKTOP) -> HEADER GUIDE + FORM (MOBILE) -->
+@if (setupStep() === 'done') {
 <div class="gov-workspace-layout" [ngClass]="permitThemeClass">
-  <!-- COLUMN 1 (LEFT): INTERACTIVE STEPPER & LIVE SUMMARY -->
-  <aside class="gov-stepper-sidebar" aria-label="Application progress">
+  <!-- COLUMN 1 (LEFT - DESKTOP ONLY): APPLICATION STEPPER -->
+  <aside class="gov-stepper-sidebar" aria-label="Application steps">
     <div class="gov-stepper-sidebar__header">
-      {{ editDraftId ? 'Draft #' + editDraftId : 'Application Summary' }}
+      {{ editDraftId ? 'Draft #' + editDraftId + ' — Steps' : 'Application Steps' }}
     </div>
 
     <ol class="gov-stepper-list">
-      <!-- STEP 1 -->
+      @for (docStep of documentSteps; track docStep.id; let i = $index) {
+      @let prog = getDocStepProgress(docStep);
       <li>
         <button
           type="button"
           class="gov-stepper-item"
-          [class.gov-stepper-item--active]="step() === 1"
-          [class.gov-stepper-item--complete]="getStepStatus(1) === 'complete'"
-          [class.gov-stepper-item--partial]="getStepStatus(1) === 'partial'"
-          [class.gov-stepper-item--empty]="getStepStatus(1) === 'empty'"
-          [disabled]="!!editDraftId"
-          (click)="goToStep(1)"
+          [class.gov-stepper-item--active]="activeDocIndex() === i"
+          [class.gov-stepper-item--complete]="prog.isComplete"
+          [class.gov-stepper-item--partial]="!prog.isComplete && prog.completed > 0"
+          [class.gov-stepper-item--empty]="prog.completed === 0"
+          (click)="goToDocStep(i)"
         >
-          <span class="gov-stepper-item__badge">1</span>
+          <span class="gov-stepper-item__badge">{{ i + 1 }}</span>
           <span class="gov-stepper-item__content">
-            <span class="gov-stepper-item__title">Permit type</span>
-            <span class="gov-stepper-item__value">{{ getStepValue(1) }}</span>
+            <span class="gov-stepper-item__top">
+              <span class="gov-stepper-item__title">{{ docStep.stepTitle }}</span>
+              <span class="gov-stepper-item__count">{{ prog.completed }}/{{ prog.total }}</span>
+            </span>
+            <span class="gov-stepper-item__value">{{ getDocStepValue(docStep) }}</span>
           </span>
         </button>
       </li>
-
-      <!-- STEP 2 -->
-      <li>
-        <button
-          type="button"
-          class="gov-stepper-item"
-          [class.gov-stepper-item--active]="step() === 2"
-          [class.gov-stepper-item--complete]="getStepStatus(2) === 'complete'"
-          [class.gov-stepper-item--partial]="getStepStatus(2) === 'partial'"
-          [class.gov-stepper-item--empty]="getStepStatus(2) === 'empty'"
-          [disabled]="!!editDraftId"
-          (click)="goToStep(2)"
-        >
-          <span class="gov-stepper-item__badge">2</span>
-          <span class="gov-stepper-item__content">
-            <span class="gov-stepper-item__title">Transaction type</span>
-            <span class="gov-stepper-item__value">{{ getStepValue(2) }}</span>
-          </span>
-        </button>
-      </li>
-
-      <!-- STEP 3 -->
-      <li>
-        <button
-          type="button"
-          class="gov-stepper-item"
-          [class.gov-stepper-item--active]="step() === 3"
-          [class.gov-stepper-item--complete]="getStepStatus(3) === 'complete'"
-          [class.gov-stepper-item--partial]="getStepStatus(3) === 'partial'"
-          [class.gov-stepper-item--empty]="getStepStatus(3) === 'empty'"
-          (click)="goToStep(3)"
-        >
-          <span class="gov-stepper-item__badge">3</span>
-          <span class="gov-stepper-item__content">
-            <span class="gov-stepper-item__title">Applicant details</span>
-            <span class="gov-stepper-item__value">{{ getStepValue(3) }}</span>
-          </span>
-        </button>
-      </li>
-
-      <!-- STEP 4 -->
-      <li>
-        <button
-          type="button"
-          class="gov-stepper-item"
-          [class.gov-stepper-item--active]="step() === 4"
-          [class.gov-stepper-item--complete]="getStepStatus(4) === 'complete'"
-          [class.gov-stepper-item--partial]="getStepStatus(4) === 'partial'"
-          [class.gov-stepper-item--empty]="getStepStatus(4) === 'empty'"
-          (click)="goToStep(4)"
-        >
-          <span class="gov-stepper-item__badge">4</span>
-          <span class="gov-stepper-item__content">
-            <span class="gov-stepper-item__title">Company details</span>
-            <span class="gov-stepper-item__value">{{ getStepValue(4) }}</span>
-          </span>
-        </button>
-      </li>
-
-      <!-- STEP 5 -->
-      <li>
-        <button
-          type="button"
-          class="gov-stepper-item"
-          [class.gov-stepper-item--active]="step() === 5"
-          [class.gov-stepper-item--complete]="getStepStatus(5) === 'complete'"
-          [class.gov-stepper-item--partial]="getStepStatus(5) === 'partial'"
-          [class.gov-stepper-item--empty]="getStepStatus(5) === 'empty'"
-          (click)="goToStep(5)"
-        >
-          <span class="gov-stepper-item__badge">5</span>
-          <span class="gov-stepper-item__content">
-            <span class="gov-stepper-item__title">Permit details</span>
-            <span class="gov-stepper-item__value">{{ getStepValue(5) }}</span>
-          </span>
-        </button>
-      </li>
+      }
     </ol>
   </aside>
 
-  <!-- COLUMN 2 (CENTER): MAIN FORM CONTENT -->
+  <!-- COLUMN 3 (RIGHT ON DESKTOP / HEADER DRAWER ABOVE FORM ON MOBILE): DOCUMENT-ON-HAND BANNER -->
+  <aside class="gov-guide-sidebar" aria-label="Document on hand">
+    <details class="gov-doc-hand-banner gov-doc-hand-banner--sidebar" open>
+      <summary class="gov-doc-hand-banner__summary">
+        <span class="gov-doc-hand-banner__eyebrow">
+          Step {{ activeDocIndex() + 1 }} of {{ documentSteps.length }} · Have on hand
+        </span>
+        <span class="gov-doc-hand-banner__title">{{ currentDocStep.documentName }}</span>
+        <span class="gov-doc-hand-banner__chevron" aria-hidden="true">▾</span>
+      </summary>
+
+      <div class="gov-doc-hand-banner__body">
+        <p class="gov-doc-hand-banner__text">{{ currentDocStep.whereToLook }}</p>
+
+        @if (currentDocStep.documents.length > 0) {
+        <div class="gov-doc-hand-banner__subhead">Supporting documents</div>
+        <ul class="gov-doc-hand-banner__list">
+          @for (doc of currentDocStep.documents; track doc) {
+          <li>{{ doc }}</li>
+          }
+        </ul>
+        }
+      </div>
+    </details>
+  </aside>
+
+  <!-- COLUMN 2 (CENTER): STEP FORM -->
   <div class="gov-form-main">
-    <!-- ERROR SUMMARY -->
     @if (errors().length > 0) {
     <div
       id="gov-error-summary"
@@ -127,129 +298,44 @@
     </div>
     }
 
-    <!-- STEP 1: PERMIT TYPE -->
-    @if (step() === 1) {
-    <div class="gov-step-container">
-      <span class="gov-caption">Step 1 of 5 — New Permit Application</span>
-      <div class="gov-form-group" [class.gov-form-group--error]="hasError('permit-0')">
-        <fieldset class="gov-fieldset">
-          <legend class="gov-fieldset__legend gov-fieldset__legend--xl">
-            <h1 class="gov-fieldset__heading">Which permit or licence do you need?</h1>
-          </legend>
+    <!-- SHARED TOP BAR & AUTO-SAVE STATUS -->
+    <div class="gov-step-top-row gov-step-top-row--shared">
+      <span class="gov-caption">
+        Step {{ activeDocIndex() + 1 }} of {{ documentSteps.length }} —
+        {{ selectedPermit?.permitName }}
+      </span>
 
-          @if (hasError('permit-0'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-
-          <div class="gov-radios">
-            @for (permit of permits(); track permit.permitId; let i = $index) {
-            <div class="gov-radios__item">
-              <input
-                class="gov-radios__input"
-                [id]="'permit-' + i"
-                name="permitType"
-                type="radio"
-                [value]="permit.permitId"
-                [(ngModel)]="selectedPermitId"
-              />
-              <label class="gov-radios__label" [for]="'permit-' + i">
-                {{ permit.permitName }}
-              </label>
-            </div>
-            }
-          </div>
-        </fieldset>
-      </div>
-
-      <div class="gov-button-group">
-        <a routerLink="/my-applications/drafts" class="gov-button gov-button--secondary">
-          Back to Drafts
-        </a>
-        <button type="button" class="gov-button" (click)="submitPermitStep()">Continue</button>
+      <div class="autosave-status" aria-live="polite">
+        @if (saveStatus() === 'saving') {
+        <span class="gov-tag gov-tag--blue">Saving draft...</span>
+        } @else if (saveStatus() === 'saved') {
+        <span class="gov-tag gov-tag--green">Auto-saved at {{ lastSavedAt() }}</span>
+        } @else if (saveStatus() === 'error') {
+        <span class="gov-tag gov-tag--red">Auto-save failed</span>
+        } @else {
+        <span class="gov-tag gov-tag--grey">Auto-save enabled</span>
+        }
       </div>
     </div>
-    }
 
-    <!-- STEP 2: TRANSACTION TYPE -->
-    @if (step() === 2) {
+    <!-- COMPACT CENTER HEADER -->
+    <h1 class="gov-heading-xl gov-heading-xl--compact">{{ currentDocStep.stepTitle }}</h1>
+
+    <!-- STEP 1: APPLICANT DETAILS -->
+    @if (currentDocStep.kind === 'applicant') {
     <div class="gov-step-container">
-      <span class="gov-caption">Step 2 of 5 — {{ selectedPermit?.permitName }}</span>
-      <div class="gov-form-group" [class.gov-form-group--error]="hasError('tx-0')">
-        <fieldset class="gov-fieldset">
-          <legend class="gov-fieldset__legend gov-fieldset__legend--xl">
-            <h1 class="gov-fieldset__heading">What type of transaction is this?</h1>
-          </legend>
-
-          @if (hasError('tx-0'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-
-          <div class="gov-radios">
-            @for (tx of transactionTypes(); track tx.transactionTypeId; let i = $index) {
-            <div class="gov-radios__item">
-              <input
-                class="gov-radios__input"
-                [id]="'tx-' + i"
-                name="transactionType"
-                type="radio"
-                [value]="tx.transactionTypeId"
-                [(ngModel)]="selectedTransactionTypeId"
-              />
-              <label class="gov-radios__label" [for]="'tx-' + i">
-                {{ tx.transactionType }}
-              </label>
-            </div>
-            }
-          </div>
-        </fieldset>
-      </div>
-
-      <div class="gov-button-group">
-        <button
-          type="button"
-          class="gov-button gov-button--secondary"
-          (click)="errors.set([]); step.set(1)"
-        >
-          Back
-        </button>
-        <button type="button" class="gov-button" (click)="submitTransactionStep()">Continue</button>
-      </div>
-    </div>
-    }
-
-    <!-- STEP 3: APPLICANT DETAILS FRAME -->
-    @if (step() === 3) {
-    <div class="gov-step-container">
-      <div class="gov-step-top-row">
-        <span class="gov-caption">
-          {{ editDraftId ? 'Draft Application #' + editDraftId + ' — Step 3 of 5' : 'Step 3 of 5 — ' + selectedPermit?.permitName }}
-        </span>
-
-        <div class="autosave-status" aria-live="polite">
-          @if (saveStatus() === 'saving') {
-          <span class="gov-tag gov-tag--blue">Saving draft...</span>
-          } @else if (saveStatus() === 'saved') {
-          <span class="gov-tag gov-tag--green">Auto-saved at {{ lastSavedAt() }}</span>
-          } @else if (saveStatus() === 'error') {
-          <span class="gov-tag gov-tag--red">Auto-save failed</span>
-          } @else {
-          <span class="gov-tag gov-tag--grey">Auto-save enabled</span>
-          }
-        </div>
-      </div>
-
-      <h1 class="gov-heading-xl">Applicant details</h1>
-
       <div class="gov-grid-2">
         <div class="gov-form-group" [class.gov-form-group--error]="hasError('firstName')">
           <label class="gov-label" for="firstName">First name</label>
-          @if (hasError('firstName'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
+          @if (hasError('firstName'); as err) {
+          <p class="gov-error-message">{{ err }}</p>
           }
           <input
             class="gov-input"
             id="firstName"
+            name="firstName"
             type="text"
+            autocomplete="given-name"
             [(ngModel)]="applicantForm.firstName"
             (ngModelChange)="onFieldChange()"
           />
@@ -257,122 +343,142 @@
 
         <div class="gov-form-group" [class.gov-form-group--error]="hasError('lastName')">
           <label class="gov-label" for="lastName">Last name</label>
-          @if (hasError('lastName'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
+          @if (hasError('lastName'); as err) {
+          <p class="gov-error-message">{{ err }}</p>
           }
           <input
             class="gov-input"
             id="lastName"
+            name="lastName"
             type="text"
+            autocomplete="family-name"
             [(ngModel)]="applicantForm.lastName"
             (ngModelChange)="onFieldChange()"
           />
         </div>
       </div>
 
-      <div class="gov-form-group" [class.gov-form-group--error]="hasError('applicantAddress')">
-        <label class="gov-label" for="applicantAddress">Correspondence address</label>
-        @if (hasError('applicantAddress'); as msg) {
-        <p class="gov-error-message">{{ msg }}</p>
-        }
-        <input
-          class="gov-input"
-          id="applicantAddress"
-          type="text"
-          [(ngModel)]="applicantForm.address"
-          (ngModelChange)="onFieldChange()"
-        />
+      <div class="gov-grid-2">
+        <div class="gov-form-group" [class.gov-form-group--error]="hasError('nicOrPassport')">
+          <label class="gov-label" for="nicOrPassport">NIC or Passport number</label>
+          @if (hasError('nicOrPassport'); as err) {
+          <p class="gov-error-message">{{ err }}</p>
+          }
+          <input
+            class="gov-input"
+            id="nicOrPassport"
+            name="nicOrPassport"
+            type="text"
+            [(ngModel)]="applicantForm.nicOrPassport"
+            (ngModelChange)="onFieldChange()"
+          />
+        </div>
+
+        <div class="gov-form-group" [class.gov-form-group--error]="hasError('applicantPhone')">
+          <label class="gov-label" for="applicantPhone">Phone number</label>
+          @if (hasError('applicantPhone'); as err) {
+          <p class="gov-error-message">{{ err }}</p>
+          }
+          <input
+            class="gov-input"
+            id="applicantPhone"
+            name="applicantPhone"
+            type="tel"
+            autocomplete="tel"
+            [(ngModel)]="applicantForm.phoneNumber"
+            (ngModelChange)="onFieldChange()"
+          />
+        </div>
       </div>
 
-      <div class="gov-button-group">
-        @if (editDraftId) {
-        <a routerLink="/my-applications/drafts" class="gov-button gov-button--secondary">
-          Back to Drafts
-        </a>
-        } @else {
-        <button
-          type="button"
-          class="gov-button gov-button--secondary"
-          (click)="errors.set([]); step.set(2)"
-        >
-          Back
-        </button>
-        }
+      <div class="gov-grid-2">
+        <div class="gov-form-group" [class.gov-form-group--error]="hasError('applicantEmail')">
+          <label class="gov-label" for="applicantEmail">Email address</label>
+          @if (hasError('applicantEmail'); as err) {
+          <p class="gov-error-message">{{ err }}</p>
+          }
+          <input
+            class="gov-input"
+            id="applicantEmail"
+            name="applicantEmail"
+            type="email"
+            autocomplete="email"
+            [(ngModel)]="applicantForm.email"
+            (ngModelChange)="onFieldChange()"
+          />
+        </div>
 
-        <button type="button" class="gov-button" (click)="submitApplicantStep()">
-          Continue
-        </button>
-
-        <button
-          type="button"
-          class="gov-button gov-button--secondary gov-button--right"
-          [disabled]="saving()"
-          (click)="saveApplication('Draft')"
-        >
-          Save as draft
-        </button>
+        <div class="gov-form-group" [class.gov-form-group--error]="hasError('applicantAddress')">
+          <label class="gov-label" for="applicantAddress">Correspondence address</label>
+          @if (hasError('applicantAddress'); as err) {
+          <p class="gov-error-message">{{ err }}</p>
+          }
+          <input
+            class="gov-input"
+            id="applicantAddress"
+            name="applicantAddress"
+            type="text"
+            autocomplete="street-address"
+            [(ngModel)]="applicantForm.address"
+            (ngModelChange)="onFieldChange()"
+          />
+        </div>
       </div>
     </div>
     }
 
-    <!-- STEP 4: COMPANY DETAILS FRAME -->
-    @if (step() === 4) {
+    <!-- STEP 2: COMPANY REGISTRATION -->
+    @if (currentDocStep.kind === 'company') {
     <div class="gov-step-container">
-      <div class="gov-step-top-row">
-        <span class="gov-caption">
-          {{ editDraftId ? 'Draft Application #' + editDraftId + ' — Step 4 of 5' : 'Step 4 of 5 — ' + selectedPermit?.permitName }}
-        </span>
+      <div class="gov-form-group" [class.gov-form-group--error]="hasError('isCompanyYes')">
+        @if (hasError('isCompanyYes'); as msg) {
+        <p class="gov-error-message">{{ msg }}</p>
+        }
 
-        <div class="autosave-status" aria-live="polite">
-          @if (saveStatus() === 'saving') {
-          <span class="gov-tag gov-tag--blue">Saving draft...</span>
-          } @else if (saveStatus() === 'saved') {
-          <span class="gov-tag gov-tag--green">Auto-saved at {{ lastSavedAt() }}</span>
-          } @else if (saveStatus() === 'error') {
-          <span class="gov-tag gov-tag--red">Auto-save failed</span>
-          } @else {
-          <span class="gov-tag gov-tag--grey">Auto-save enabled</span>
-          }
-        </div>
-      </div>
+        <div class="gov-inline-question-row">
+          <span class="gov-label gov-inline-question-row__label" id="company-question-label">
+            Are you applying on behalf of a registered company?
+          </span>
 
-      <div class="gov-form-group">
-        <fieldset class="gov-fieldset">
-          <legend class="gov-fieldset__legend gov-fieldset__legend--xl">
-            <h1 class="gov-fieldset__heading">Are you applying on behalf of a registered company?</h1>
-          </legend>
-
-          <div class="gov-radios gov-radios--inline">
-            <div class="gov-radios__item">
+          <div
+            class="gov-segmented-toggle"
+            role="radiogroup"
+            aria-labelledby="company-question-label"
+          >
+            <label
+              class="gov-segmented-toggle__option"
+              [class.is-selected]="applicantForm.isCompany === true"
+            >
               <input
-                class="gov-radios__input"
+                type="radio"
                 id="isCompanyYes"
                 name="isCompany"
-                type="radio"
                 [value]="true"
                 [(ngModel)]="applicantForm.isCompany"
                 (ngModelChange)="onFieldChange()"
               />
-              <label class="gov-radios__label" for="isCompanyYes">Yes</label>
-            </div>
+              <span>Yes</span>
+            </label>
 
-            <div class="gov-radios__item">
+            <label
+              class="gov-segmented-toggle__option"
+              [class.is-selected]="applicantForm.isCompany === false"
+            >
               <input
-                class="gov-radios__input"
+                type="radio"
                 id="isCompanyNo"
                 name="isCompany"
-                type="radio"
                 [value]="false"
                 [(ngModel)]="applicantForm.isCompany"
                 (ngModelChange)="onFieldChange()"
               />
-              <label class="gov-radios__label" for="isCompanyNo">No</label>
-            </div>
+              <span>No</span>
+            </label>
           </div>
-        </fieldset>
+        </div>
       </div>
 
-      @if (applicantForm.isCompany) {
+      @if (applicantForm.isCompany === true) {
       <div class="gov-inset-conditional gov-grid-2">
         <div class="gov-form-group" [class.gov-form-group--error]="hasError('companyName')">
           <label class="gov-label" for="companyName">Company name</label>
@@ -403,468 +509,108 @@
         </div>
       </div>
       }
-
-      <div class="gov-button-group">
-        <button
-          type="button"
-          class="gov-button gov-button--secondary"
-          (click)="errors.set([]); step.set(3)"
-        >
-          Back
-        </button>
-
-        <button type="button" class="gov-button" (click)="submitCompanyStep()">
-          Continue to permit details
-        </button>
-
-        <button
-          type="button"
-          class="gov-button gov-button--secondary gov-button--right"
-          [disabled]="saving()"
-          (click)="saveApplication('Draft')"
-        >
-          Save as draft
-        </button>
-      </div>
     </div>
     }
 
-    <!-- STEP 5: PERMIT-SPECIFIC DETAILS FRAME -->
-    @if (step() === 5) {
+    <!-- STEPS 3+: PERMIT-SPECIFIC FIELDS -->
+    @if (currentDocStep.kind === 'permit-doc' && currentDocStep.permitDoc; as doc) {
     <div class="gov-step-container">
-      <div class="gov-step-top-row">
-        <span class="gov-caption">
-          {{ editDraftId ? 'Draft Application #' + editDraftId + ' — Step 5 of 5' : 'Step 5 of 5' }}
-        </span>
-
-        <div class="autosave-status" aria-live="polite">
-          @if (saveStatus() === 'saving') {
-          <span class="gov-tag gov-tag--blue">Saving draft...</span>
-          } @else if (saveStatus() === 'saved') {
-          <span class="gov-tag gov-tag--green">Auto-saved at {{ lastSavedAt() }}</span>
-          } @else if (saveStatus() === 'error') {
-          <span class="gov-tag gov-tag--red">Auto-save failed</span>
-          } @else {
-          <span class="gov-tag gov-tag--grey">Auto-save enabled</span>
-          }
-        </div>
-      </div>
-
-      <h1 class="gov-heading-xl">{{ selectedPermit?.permitName }} details</h1>
-
-      <!-- 1. Land Conversion Permit (LCP) -->
-      @if (selectedPermit?.permitName === 'Land Conversion Permit') {
       <div class="gov-grid-2">
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('lcpSiteAddress')">
-          <label class="gov-label" for="lcpSiteAddress">Site address</label>
-          @if (hasError('lcpSiteAddress'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="lcpSiteAddress"
-            type="text"
-            [(ngModel)]="lcpDetails.siteAddress"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('lcpTitleDeed')">
-          <label class="gov-label" for="lcpTitleDeed">Title deed number</label>
-          @if (hasError('lcpTitleDeed'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="lcpTitleDeed"
-            type="text"
-            [(ngModel)]="lcpDetails.titleDeedNumber"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('lcpLandArea')">
-          <label class="gov-label" for="lcpLandArea">Land area</label>
-          @if (hasError('lcpLandArea'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <div class="gov-input__wrapper">
-            <input
-              class="gov-input"
-              id="lcpLandArea"
-              type="number"
-              step="0.01"
-              [(ngModel)]="lcpDetails.landAreaSqm"
-              (ngModelChange)="onFieldChange()"
-            />
-            <div class="gov-input__suffix" aria-hidden="true">sqm</div>
-          </div>
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('lcpLandUse')">
-          <label class="gov-label" for="lcpLandUse">Proposed land use</label>
-          @if (hasError('lcpLandUse'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="lcpLandUse"
-            type="text"
-            [(ngModel)]="lcpDetails.proposedLandUse"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-      </div>
-      }
-
-      <!-- 2. Building and Land Use Permit (BLUP) -->
-      @if (selectedPermit?.permitName === 'Building and Land Use Permit') {
-      <div class="gov-grid-2">
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('blupSiteAddress')">
-          <label class="gov-label" for="blupSiteAddress">Site address</label>
-          @if (hasError('blupSiteAddress'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="blupSiteAddress"
-            type="text"
-            [(ngModel)]="blupDetails.siteAddress"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('blupLocalAuth')">
-          <label class="gov-label" for="blupLocalAuth">Local authority</label>
-          @if (hasError('blupLocalAuth'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="blupLocalAuth"
-            type="text"
-            [(ngModel)]="blupDetails.localAuthority"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('blupDevCat')">
-          <label class="gov-label" for="blupDevCat">Development category</label>
-          @if (hasError('blupDevCat'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="blupDevCat"
-            type="text"
-            [(ngModel)]="blupDetails.developmentCategory"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('blupWorks')">
-          <label class="gov-label" for="blupWorks">Nature of works</label>
-          @if (hasError('blupWorks'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="blupWorks"
-            type="text"
-            [(ngModel)]="blupDetails.natureOfWorks"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('blupFloorArea')">
-          <label class="gov-label" for="blupFloorArea">Floor area</label>
-          @if (hasError('blupFloorArea'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <div class="gov-input__wrapper">
-            <input
-              class="gov-input"
-              id="blupFloorArea"
-              type="number"
-              step="0.01"
-              [(ngModel)]="blupDetails.floorAreaSqm"
-              (ngModelChange)="onFieldChange()"
-            />
-            <div class="gov-input__suffix" aria-hidden="true">sqm</div>
-          </div>
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('blupFloors')">
-          <label class="gov-label" for="blupFloors">Number of floors</label>
-          @if (hasError('blupFloors'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="blupFloors"
-            type="number"
-            [(ngModel)]="blupDetails.numberOfFloors"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-      </div>
-      }
-
-      <!-- 3. Fire Safety Plan (FSP) -->
-      @if (selectedPermit?.permitName === 'Fire Safety Plan') {
-      <div class="gov-grid-2">
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('fspBuildingType')">
-          <label class="gov-label" for="fspBuildingType">Building type</label>
-          @if (hasError('fspBuildingType'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="fspBuildingType"
-            type="text"
-            [(ngModel)]="fspDetails.buildingType"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('fspFloors')">
-          <label class="gov-label" for="fspFloors">Number of floors</label>
-          @if (hasError('fspFloors'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="fspFloors"
-            type="number"
-            [(ngModel)]="fspDetails.numberOfFloors"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('fspAlarm')">
-          <label class="gov-label" for="fspAlarm">Alarm system type</label>
-          @if (hasError('fspAlarm'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="fspAlarm"
-            type="text"
-            [(ngModel)]="fspDetails.alarmSystemType"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('fspEngineer')">
-          <label class="gov-label" for="fspEngineer">Fire engineer name</label>
-          @if (hasError('fspEngineer'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="fspEngineer"
-            type="text"
-            [(ngModel)]="fspDetails.fireEngineerName"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-      </div>
-      }
-
-      <!-- 4. Fire Certificate -->
-      @if (selectedPermit?.permitName === 'Fire Certificate') {
-      <div class="gov-grid-2">
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('fireAddress')">
-          <label class="gov-label" for="fireAddress">Premises address</label>
-          @if (hasError('fireAddress'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="fireAddress"
-            type="text"
-            [(ngModel)]="fireDetails.premisesAddress"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('fireOccupancy')">
-          <label class="gov-label" for="fireOccupancy">Occupancy load</label>
-          @if (hasError('fireOccupancy'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="fireOccupancy"
-            type="number"
-            [(ngModel)]="fireDetails.occupancyLoad"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('fireExtinguishers')">
-          <label class="gov-label" for="fireExtinguishers">Extinguisher count</label>
-          @if (hasError('fireExtinguishers'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="fireExtinguishers"
-            type="number"
-            [(ngModel)]="fireDetails.extinguisherCount"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('fireExits')">
-          <label class="gov-label" for="fireExits">Emergency exits</label>
-          @if (hasError('fireExits'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="fireExits"
-            type="number"
-            [(ngModel)]="fireDetails.emergencyExits"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('fireInspection')">
-          <label class="gov-label" for="fireInspection">Last inspection date</label>
-          @if (hasError('fireInspection'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="fireInspection"
-            type="date"
-            [(ngModel)]="fireDetails.lastInspectionDate"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
+        @for (field of doc.fields; track field.fieldId) {
+        @if (field.inputType === 'checkbox') {
         <div class="gov-form-group gov-form-group--checkbox-align">
           <div class="gov-checkboxes__item">
             <input
               class="gov-checkboxes__input"
-              id="hasSprinkler"
+              [id]="field.fieldId"
               type="checkbox"
-              [(ngModel)]="fireDetails.hasSprinklerSystem"
+              [(ngModel)]="activeDetailModel[field.prop]"
               (ngModelChange)="onFieldChange()"
             />
-            <label class="gov-checkboxes__label" for="hasSprinkler">
-              Installed sprinkler system
+            <label class="gov-checkboxes__label" [for]="field.fieldId">
+              {{ field.label }}
             </label>
           </div>
         </div>
-      </div>
-      }
-
-      <!-- 5. Occupation Certificate -->
-      @if (selectedPermit?.permitName === 'Occupation Certificate') {
-      <div class="gov-grid-2">
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('occBlupRef')">
-          <label class="gov-label" for="occBlupRef">BLUP reference number</label>
-          @if (hasError('occBlupRef'); as msg) {
+        } @else {
+        <div class="gov-form-group" [class.gov-form-group--error]="hasError(field.fieldId)">
+          <label class="gov-label" [for]="field.fieldId">{{ field.label }}</label>
+          @if (field.hint) {
+          <div class="gov-hint">{{ field.hint }}</div>
+          }
+          @if (hasError(field.fieldId); as msg) {
           <p class="gov-error-message">{{ msg }}</p>
           }
+
+          @if (field.suffix) {
+          <div class="gov-input__wrapper">
+            <input
+              class="gov-input"
+              [id]="field.fieldId"
+              [type]="field.inputType"
+              [attr.step]="field.step ?? null"
+              [(ngModel)]="activeDetailModel[field.prop]"
+              (ngModelChange)="onFieldChange()"
+            />
+            <div class="gov-input__suffix" aria-hidden="true">{{ field.suffix }}</div>
+          </div>
+          } @else {
           <input
             class="gov-input"
-            id="occBlupRef"
-            type="text"
-            [(ngModel)]="occupationDetails.blupReferenceNumber"
+            [id]="field.fieldId"
+            [type]="field.inputType"
+            [attr.step]="field.step ?? null"
+            [(ngModel)]="activeDetailModel[field.prop]"
             (ngModelChange)="onFieldChange()"
           />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('occCompletion')">
-          <label class="gov-label" for="occCompletion">Completion date</label>
-          @if (hasError('occCompletion'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
           }
-          <input
-            class="gov-input"
-            id="occCompletion"
-            type="date"
-            [(ngModel)]="occupationDetails.completionDate"
-            (ngModelChange)="onFieldChange()"
-          />
         </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('occArchitect')">
-          <label class="gov-label" for="occArchitect">Certified architect name</label>
-          @if (hasError('occArchitect'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="occArchitect"
-            type="text"
-            [(ngModel)]="occupationDetails.certifiedArchitectName"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-
-        <div class="gov-form-group" [class.gov-form-group--error]="hasError('occType')">
-          <label class="gov-label" for="occType">Intended occupancy type</label>
-          @if (hasError('occType'); as msg) {
-          <p class="gov-error-message">{{ msg }}</p>
-          }
-          <input
-            class="gov-input"
-            id="occType"
-            type="text"
-            [(ngModel)]="occupationDetails.intendedOccupancyType"
-            (ngModelChange)="onFieldChange()"
-          />
-        </div>
-      </div>
-      }
-
-      <!-- BUTTON GROUP -->
-      <div class="gov-button-group">
-        <button
-          type="button"
-          class="gov-button gov-button--secondary"
-          (click)="errors.set([]); step.set(4)"
-        >
-          Back
-        </button>
-
-        <button
-          type="button"
-          class="gov-button"
-          [disabled]="!isFormValid || saving()"
-          (click)="saveApplication('Submitted')"
-        >
-          {{ saving() ? 'Submitting...' : 'Submit application' }}
-        </button>
-
-        <button
-          type="button"
-          class="gov-button gov-button--secondary gov-button--right"
-          [disabled]="saving()"
-          (click)="saveApplication('Draft')"
-        >
-          Save as draft
-        </button>
+        }
+        }
       </div>
     </div>
     }
-  </div>
 
-  <!-- COLUMN 3 (RIGHT): STEP DESCRIPTION & REQUIRED DOCUMENTS -->
-  <aside class="gov-guide-sidebar" aria-label="Step guidance and required documents">
-    <div class="gov-guide-sidebar__header">Step {{ step() }} Guide</div>
-    <h2 class="gov-guide-sidebar__title">{{ currentStepGuide.title }}</h2>
-    <p class="gov-guide-sidebar__text">{{ currentStepGuide.guidance }}</p>
-
-    <div class="gov-guide-sidebar__subhead">Information & documents needed</div>
-    <ul class="gov-guide-sidebar__list">
-      @for (doc of currentStepGuide.documents; track doc) {
-      <li>{{ doc }}</li>
+    <!-- FOOTER NAVIGATION -->
+    <div class="gov-button-group">
+      @if (activeDocIndex() === 0) {
+      <button type="button" class="gov-button gov-button--secondary" (click)="editSetupPhase(2)">
+        Back to transaction type
+      </button>
+      } @else {
+      <button
+        type="button"
+        class="gov-button gov-button--secondary"
+        (click)="goToDocStep(activeDocIndex() - 1)"
+      >
+        Previous
+      </button>
       }
-    </ul>
-  </aside>
+
+      @if (activeDocIndex() < documentSteps.length - 1) {
+      <button type="button" class="gov-button" (click)="submitCurrentDocStep()">
+        Continue
+      </button>
+      } @else {
+      <button
+        type="button"
+        class="gov-button"
+        [disabled]="saving()"
+        (click)="saveApplication('Submitted')"
+      >
+        {{ saving() ? 'Opening review...' : 'Review and Submit' }}
+      </button>
+      }
+
+      <button
+        type="button"
+        class="gov-button gov-button--secondary gov-button--right"
+        [disabled]="saving()"
+        (click)="saveApplication('Draft')"
+      >
+        Save as draft
+      </button>
+    </div>
+  </div>
 </div>
+}

@@ -1,19 +1,33 @@
+<a href="#main-content" class="skip-link">Skip to main content</a>
+
 <header>
   <div class="header-container">
-    <div class="logo-text">
-      Mauritius Business Licensing Platform
-      <small>Republic of Mauritius</small>
-    </div>
+    <a routerLink="/my-applications" class="logo-link">
+      <div class="logo-text">
+        Mauritius Business Licensing Platform
+        <small>Republic of Mauritius</small>
+      </div>
+    </a>
   </div>
 
-  <nav>
+  <nav aria-label="Primary navigation">
     <div class="nav-container">
       <a routerLink="/my-applications" routerLinkActive="active">Applications</a>
-      <a routerLink="/login" routerLinkActive="active">Login</a>
+
+      <div class="nav-right">
+        @if (authService.currentUser(); as user) {
+        <span class="user-name">
+            {{ ((user.firstName || '') + ' ' + (user.lastName || '')).trim() || user.username || user.email }}
+          </span>
+        <button type="button" class="logout-btn" (click)="logout()">Logout</button>
+        } @else {
+        <a routerLink="/login" routerLinkActive="active">Login</a>
+        }
+      </div>
     </div>
   </nav>
 </header>
 
-<main class="container">
+<main id="main-content" class="container">
   <router-outlet></router-outlet>
 </main>

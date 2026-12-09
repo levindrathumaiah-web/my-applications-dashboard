@@ -29,7 +29,7 @@
       <!-- RIGHT COLUMN: ACTIVE FRAME FORM -->
       <div class="form-column">
         @if (errorMessage()) {
-        <div class="error-banner">{{ errorMessage() }}</div>
+        <div class="error-banner" role="alert">{{ errorMessage() }}</div>
         }
 
         <!-- FRAME 1: FIRST & LAST NAME -->
@@ -75,11 +75,12 @@
             <div class="dob-row">
               <div class="outlined-field">
                 <select id="birthMonth" name="birthMonth" [(ngModel)]="birthMonth" required>
-                  <option value="" disabled selected>Month</option>
+                  <option value="" disabled selected>Select month</option>
                   @for (m of months; track m.value) {
                   <option [value]="m.value">{{ m.label }}</option>
                   }
                 </select>
+                <label for="birthMonth" class="static-label">Month</label>
               </div>
 
               <div class="outlined-field">
@@ -113,11 +114,12 @@
 
             <div class="outlined-field">
               <select id="gender" name="gender" [(ngModel)]="gender" required>
-                <option value="" disabled selected>Gender</option>
+                <option value="" disabled selected>Select gender</option>
                 <option value="Female">Female</option>
                 <option value="Male">Male</option>
                 <option value="Other">Other</option>
               </select>
+              <label for="gender" class="static-label">Gender</label>
             </div>
           </div>
 

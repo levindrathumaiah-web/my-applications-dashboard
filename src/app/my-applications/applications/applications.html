@@ -31,22 +31,49 @@
   <label>Status
     <select [value]="selectedStatus()" (change)="selectedStatus.set($any($event.target).value)">
       <option value="All">All statuses</option>
-      <option *ngFor="let status of statuses" [value]="status">{{ status }}</option>
+      <option *ngFor="let status of availableStatuses()" [value]="status">{{ status }}</option>
     </select>
   </label>
 
   <label>Permit type
     <select [value]="selectedPermit()" (change)="selectedPermit.set($any($event.target).value)">
       <option value="All">All permit types</option>
-      <option *ngFor="let permit of permitTypes" [value]="permit">{{ permit }}</option>
+      <option *ngFor="let permit of availablePermits()" [value]="permit">{{ permit }}</option>
     </select>
   </label>
 
   <label>Transaction
     <select [value]="selectedTransaction()" (change)="selectedTransaction.set($any($event.target).value)">
       <option value="All">All transactions</option>
-      <option *ngFor="let transaction of transactionTypes" [value]="transaction">{{ transaction }}</option>
+      <option *ngFor="let transaction of availableTransactions()" [value]="transaction">{{ transaction }}</option>
     </select>
+  </label>
+  <label>
+    Date
+    <select
+      [value]="selectedDateRange()"
+      (change)="onDateRangeChange($any($event.target).value, customDateInput)"
+    >
+      <option *ngFor="let opt of dateRangeOptions()" [value]="opt.value">
+        {{ opt.label }}
+      </option>
+    </select>
+  </label>
+
+  <label [hidden]="selectedDateRange() !== 'custom'">
+    Specific Date
+    <input
+      #customDateInput
+      type="date"
+      list="appAvailableDateOptions"
+      [min]="availableDates().at(-1) ?? ''"
+      [max]="availableDates()[0] ?? ''"
+      [value]="customDate()"
+      (change)="customDate.set($any($event.target).value)"
+    />
+    <datalist id="appAvailableDateOptions">
+      <option *ngFor="let d of availableDates()" [value]="d"></option>
+    </datalist>
   </label>
 
   <button class="clear-filters-button" type="button" (click)="clearFilters()">Clear filters</button>
@@ -66,6 +93,7 @@
     </thead>
     <tbody>
     <tr *ngFor="let app of filteredApplications()">
+
       <td>{{ app.applicationNo }}</td>
 
       <td [ngClass]="{
@@ -99,10 +127,28 @@
       </td>
       <td>{{ app.createdDate }}</td>
       <td>
-        <a [routerLink]="['/my-applications/applications', app.applicationId || app.id]">
-          View
+        <a
+          class="view-btn"
+          [class.view-btn--deletable]="app.status?.statusName === 'Submitted'"
+          [routerLink]="['/my-applications/applications', app.applicationId || app.id]"
+          [title]="
+            app.status?.statusName === 'Submitted'
+              ? 'View details or delete this submitted application'
+              : 'View application details'
+          "
+          [attr.aria-label]="
+            app.status?.statusName === 'Submitted'
+              ? 'View or delete submitted application ' + app.applicationNo
+              : 'View application ' + app.applicationNo
+          "
+        >
+          {{ app.status?.statusName === 'Submitted' ? 'View / Delete' : 'View' }}
         </a>
       </td>
+    </tr>
+    <tr *ngIf="filteredApplications().length === 0">
+      <td colspan="6" class="empty-row">No applications match the selected filters.</td>
+      <td></td>
     </tr>
     </tbody>
   </table>

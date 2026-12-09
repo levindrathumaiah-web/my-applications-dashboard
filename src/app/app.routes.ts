@@ -1,7 +1,8 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, Routes } from '@angular/router';
 import { Login } from './login/login';
-import { Register } from './components/register/register';import { MyApplications } from './my-applications/my-applications';
+import { Register } from './components/register/register';
+import { MyApplications } from './my-applications/my-applications';
 import { Applications } from './my-applications/applications/applications';
 import { Drafts } from './my-applications/drafts/drafts';
 import { ApplicationView } from './my-applications/application-view/application-view';
@@ -23,6 +24,10 @@ export const applicantOnlyGuard: CanActivateFn = () => {
   const authService = inject(AuthService);
   const router = inject(Router);
 
+  if (!authService.currentUser()) {
+    return router.createUrlTree(['/login']);
+  }
+
   if (authService.isAdmin()) {
     return router.createUrlTree(['/my-applications/applications']);
   }
@@ -31,13 +36,12 @@ export const applicantOnlyGuard: CanActivateFn = () => {
 };
 
 export const routes: Routes = [
-  { path: '', redirectTo: 'login', pathMatch: 'full' },
+  { path: '', redirectTo: 'my-applications/applications', pathMatch: 'full' },
   { path: 'login', component: Login },
   { path: 'register', component: Register },
   {
     path: 'my-applications',
     component: MyApplications,
-    canActivate: [authGuard],
     children: [
       { path: '', redirectTo: 'applications', pathMatch: 'full' },
       { path: 'applications', component: Applications },
@@ -45,22 +49,22 @@ export const routes: Routes = [
       {
         path: 'drafts',
         component: Drafts,
-        canActivate: [applicantOnlyGuard],
+        canActivate: [authGuard, applicantOnlyGuard],
       },
       {
         path: 'new',
         component: ApplicationForm,
-        canActivate: [applicantOnlyGuard],
+        canActivate: [authGuard, applicantOnlyGuard],
       },
       {
         path: 'new/:permitCode',
         component: ApplicationForm,
-        canActivate: [applicantOnlyGuard],
+        canActivate: [authGuard, applicantOnlyGuard],
       },
       {
         path: 'drafts/:id/edit',
         component: ApplicationForm,
-        canActivate: [applicantOnlyGuard],
+        canActivate: [authGuard, applicantOnlyGuard],
       },
     ],
   },

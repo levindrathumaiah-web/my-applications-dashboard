@@ -1,8 +1,15 @@
-import { Component, OnInit, signal, computed } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { ApplicationService } from '../../services/application';
 import { AuthService } from '../../services/auth';
+import {
+  PERMIT_TYPES,
+  TRANSACTION_TYPES,
+  DATE_RANGE_OPTIONS,
+  DateRangePreset,
+  createApplicationFilters,
+} from '../shared/application-list.helpers';
 
 @Component({
   selector: 'app-drafts',
@@ -12,98 +19,83 @@ import { AuthService } from '../../services/auth';
   styleUrl: './drafts.css',
 })
 export class Drafts implements OnInit {
+  private applicationService = inject(ApplicationService);
+  private authService = inject(AuthService);
+
   applications = signal<any[]>([]);
+  permitTypes = PERMIT_TYPES;
+  transactionTypes = TRANSACTION_TYPES;
+  readonly dateRangeOptions = DATE_RANGE_OPTIONS;
 
-  // Live filter signals
-  searchAppNo = signal('');
-  searchApplicant = signal('');
-  selectedPermit = signal('All');
-  selectedTransaction = signal('All');
+  private filters = createApplicationFilters(this.applications, false);
+  searchAppNo = this.filters.searchAppNo;
+  searchApplicant = this.filters.searchApplicant;
+  selectedPermit = this.filters.selectedPermit;
+  selectedTransaction = this.filters.selectedTransaction;
+  availableAppNos = this.filters.availableAppNos;
+  availableApplicantNames = this.filters.availableApplicantNames;
+  availableDates = this.filters.availableDates;
+  filteredDrafts = this.filters.filtered;
+  clearFilters = this.filters.clearFilters;
+  readonly selectedDateRange = this.filters.selectedDateRange;
+  readonly customDate = this.filters.customDate;
 
-  // Dropdown options
-  permitTypes: string[] = [
-    'Land Conversion Permit',
-    'Building and Land Use Permit',
-    'Fire Safety Plan',
-    'Fire Certificate',
-    'Occupation Certificate',
-  ];
-  transactionTypes: string[] = ['New', 'Renewal', 'Amendment'];
-
-  availableAppNos = computed(() => {
-    const nos = this.applications()
-      .map((app) => app.applicationNo)
-      .filter((no): no is string => !!no);
-    return Array.from(new Set(nos)).sort();
-  });
-
-  availableApplicantNames = computed(() => {
-    const names = this.applications()
-      .map((app) => `${app.applicant?.firstName ?? ''} ${app.applicant?.lastName ?? ''}`.trim())
-      .filter((name) => name.length > 0);
-    return Array.from(new Set(names)).sort();
-  });
-
-  // Live multi-filter computation
-  filteredDrafts = computed(() => {
-    const appNoQuery = this.searchAppNo().trim().toLowerCase();
-    const applicantQuery = this.searchApplicant().trim().toLowerCase();
-    const permitFilter = this.selectedPermit().toLowerCase();
-    const transactionFilter = this.selectedTransaction().toLowerCase();
-
-    return this.applications().filter((app) => {
-      const appNo = (app.applicationNo ?? '').toLowerCase();
-      const fullName = `${app.applicant?.firstName ?? ''} ${app.applicant?.lastName ?? ''}`
-        .trim()
-        .toLowerCase();
-
-      const matchesAppNo = !appNoQuery || appNo.includes(appNoQuery);
-      const matchesApplicant = !applicantQuery || fullName.includes(applicantQuery);
-
-      const matchesPermit =
-        permitFilter === 'all' || app.permit?.permitName?.toLowerCase() === permitFilter;
-
-      const matchesTransaction =
-        transactionFilter === 'all' ||
-        app.transactionType?.transactionType?.toLowerCase() === transactionFilter;
-
-      return matchesAppNo && matchesApplicant && matchesPermit && matchesTransaction;
-    });
-  });
-
-  constructor(
-    private applicationService: ApplicationService,
-    private authService: AuthService,
-  ) {}
+  draftToDelete = signal<any | null>(null);
+  deleting = signal(false);
 
   ngOnInit(): void {
-    this.loadDrafts();
-  }
-
-  loadDrafts(): void {
     const userId = this.authService.currentUser()?.userId;
-
     this.applicationService.getApplications().subscribe((data) => {
       this.applications.set(
-        data.filter(
-          (app) => app.applicant?.user?.userId === userId && app.status?.statusName === 'Draft',
-        ),
+        data.filter((app) => {
+          const isDraft = app.status?.statusName?.trim().toLowerCase() === 'draft';
+          const ownerId = app.applicant?.user?.userId ?? app.userId;
+          return isDraft && (!userId || !ownerId || ownerId === userId);
+        }),
       );
     });
   }
 
-  clearFilters(): void {
-    this.searchAppNo.set('');
-    this.searchApplicant.set('');
-    this.selectedPermit.set('All');
-    this.selectedTransaction.set('All');
+  onDateRangeChange(value: DateRangePreset, dateInput: HTMLInputElement): void {
+    this.selectedDateRange.set(value);
+    if (value !== 'custom') {
+      this.customDate.set('');
+      return;
+    }
+    setTimeout(() => {
+      try {
+        dateInput.showPicker();
+      } catch {
+        dateInput.focus();
+      }
+    });
   }
 
-  deleteDraft(id: number): void {
-    if (!confirm('Delete this draft application?')) return;
+  openDeleteModal(app: any): void {
+    this.draftToDelete.set(app);
+  }
 
-    this.applicationService.deleteApplication(id).subscribe(() => {
-      this.applications.update((list) => list.filter((a) => a.applicationId !== id));
+  closeDeleteModal(): void {
+    if (this.deleting()) return;
+    this.draftToDelete.set(null);
+  }
+
+  confirmDeleteDraft(): void {
+    const target = this.draftToDelete();
+    const id = target?.applicationId || target?.id;
+    if (!id) return;
+
+    this.deleting.set(true);
+    this.applicationService.deleteApplication(id).subscribe({
+      next: () => {
+        this.deleting.set(false);
+        this.draftToDelete.set(null);
+        this.applications.update((list) => list.filter((d) => (d.applicationId || d.id) !== id));
+      },
+      error: (err) => {
+        console.error('Failed to delete draft:', err);
+        this.deleting.set(false);
+      },
     });
   }
 }

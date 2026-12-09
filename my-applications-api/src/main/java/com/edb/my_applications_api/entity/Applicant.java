@@ -22,6 +22,15 @@ public class Applicant {
   @Column(name = "lastName", length = 100)
   private String lastName;
 
+  @Column(name = "nicOrPassport", length = 50)
+  private String nicOrPassport;
+
+  @Column(name = "email", length = 150)
+  private String email;
+
+  @Column(name = "phoneNumber", length = 30)
+  private String phoneNumber;
+
   @Column(name = "address", length = 255)
   private String address;
 
@@ -36,6 +45,3 @@ public class Applicant {
   public Applicant() {
   }
 }
-
-
-
